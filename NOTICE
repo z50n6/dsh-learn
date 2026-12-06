@@ -1,0 +1,18 @@
+Third-party notice
+==================
+
+The following files are copied VERBATIM from https://github.com/amosblomqvist/learn
+(author: Amos Blomqvist):
+
+  skills/teach/SKILL.md
+  skills/visualize/SKILL.md
+  the three agent prompts embedded in cordis.patch.yml
+    (learn-research  <- agents/researcher.md)
+    (learn-mermaid   <- agents/mermaid-maker.md)
+    (learn-svg       <- agents/svg-maker.md)
+
+That repository ships no LICENSE file, so the original author retains all
+rights to those texts. The MIT license in LICENSE covers the DeepSeek Harness
+adaptation (plugin code, tests, design) only, and does not grant any rights to
+the upstream teaching design. Ask the original author before redistributing or
+using it commercially.
