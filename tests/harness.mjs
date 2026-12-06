@@ -5,6 +5,7 @@
  */
 
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 
 import { apply as applyMaker } from '../lib/visual-tools.js'
 import { apply as applyTeach } from '../lib/teach.js'
@@ -17,19 +18,21 @@ const exec = { agent: { session: { id: 's1' } }, callId: 'call-1', signal: new A
   const { ctx, state, tools, commands, skills } = makeCtx({ answers: ['packets'] })
   applyTeach(ctx)
 
+  // Both skills are registered from the upstream files, byte for byte.
   assert.deepEqual(skills.map((skill) => skill.name).sort(), ['teach', 'visualize'])
-  const teach = skills.find((skill) => skill.name === 'teach')
-  assert.ok(teach.content.length > 5000)
-  assert.equal(teach.source, 'custom')
-  assert.match(teach.description, /Teach the user anything/)
+  const read = (id) => readFileSync(new URL(`../skills/${id}/SKILL.md`, import.meta.url), 'utf8')
+  const teach = read('teach')
+  const visualize = read('visualize')
+  assert.ok(teach.length > 5000)
+  assert.match(teach, /Teach the user anything/)
+  assert.equal(skills.find((skill) => skill.name === 'teach').content, teach.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '').trim())
   // Both skills are learn-main's own words, untouched.
-  assert.match(teach.content, /unconditional truth/i)
-  const visualize = skills.find((skill) => skill.name === 'visualize')
-  assert.match(visualize.content, /mermaid-maker/)
-  assert.match(visualize.content, /svg-maker/)
+  assert.match(teach, /unconditional truth/i)
+  assert.match(visualize, /mermaid-maker/)
+  assert.match(visualize, /svg-maker/)
 
   // pi exposes exactly these two: the graded question and the dispatch call.
-  assert.deepEqual(tools.map((tool) => tool.name).sort(), ['quiz', 'subagent'])
+  assert.deepEqual(tools.map((tool) => tool.name).sort(), ['learn_ask', 'quiz', 'subagent'])
   assert.deepEqual(commands.map((command) => command.name).sort(), ['learn-log', 'learn-unlog'])
 
   const quiz = tools.find((tool) => tool.name === 'quiz')
@@ -49,6 +52,21 @@ const exec = { agent: { session: { id: 's1' } }, callId: 'call-1', signal: new A
   assert.equal(value.note, 'because')
   assert.deepEqual(value.selectedLabels, ['packets'])
 
+  // What the person sees: every option marked, the verdict, the explanation.
+  const card = quiz.output.render({}, value)[0].text
+  assert.match(card, /^✓ 1\. packets$/m)
+  assert.match(card, /^  2\. cables$/m)  // two spaces: pi pads unmarked rows
+  assert.match(card, /^Correct!$/m)
+  assert.match(card, /^Everything rides on packets\.$/m)
+  assert.match(card, /^Note: because$/m)
+
+  // A wrong pick marks both: ✗ on what they chose, ✓ on the key.
+  const wrongCard = quiz.output
+    .render({}, { ...value, correct: false, selectedPositions: [2], selectedLabels: ['cables'] })[0].text
+  assert.match(wrongCard, /^✗ 2\. cables$/m)
+  assert.match(wrongCard, /^✓ 1\. packets$/m)
+  assert.match(wrongCard, /^Incorrect$/m)
+
   // "I don't know" is offered without being graded.
   const offered = state.asked[0].questions[0].options.map((option) => option.label)
   assert.deepEqual(offered, ['packets', 'cables', "I don't know"])
@@ -59,17 +77,23 @@ const exec = { agent: { session: { id: 's1' } }, callId: 'call-1', signal: new A
   const askedText = JSON.stringify(state.asked[0])
   assert.doesNotMatch(askedText, /Everything rides on packets/)
 
-  // pi's `subagent(agent=..., task=...)`, one preset per name.
+  // pi's `subagent(agent=..., task=...)`. The child inherits this preset (the
+  // picker holds one entry only), so the role file travels as the task's head.
   const subagent = tools.find((tool) => tool.name === 'subagent')
   const visual = await subagent.execute({ agent: 'svg-maker', task: 'a number line' }, exec)
   assert.match(visual.text, /^RESULT:\nfilename:/)
-  assert.equal(state.spawned[0].agentPreset, 'learn-svg')
+  assert.equal(state.spawned[0].agentPreset, undefined, 'no preset of its own — the picker stays clean')
   assert.equal(state.spawned[0].provider, 'spawn')
   assert.equal(state.spawned[0].parent, exec.agent)
-  assert.deepEqual(state.spawned[0].prompt, [{ type: 'text', text: 'a number line' }])
+  const brief = state.spawned[0].prompt[0].text
+  assert.match(brief, /^# SVG Maker\n/, 'the role file opens the brief, verbatim')
+  assert.doesNotMatch(brief, /^---/, 'pi frontmatter is not part of the persona')
+  assert.match(brief, /\n\n---\n\na number line$/, 'the task follows the role, unchanged')
 
   await subagent.execute({ agent: 'researcher', task: 'Is X true?' }, exec)
-  assert.equal(state.spawned[1].agentPreset, 'learn-research')
+  assert.equal(state.spawned[1].agentPreset, undefined)
+  assert.match(state.spawned[1].prompt[0].text, /^You are a research specialist/, 'researcher body, frontmatter stripped')
+  assert.doesNotMatch(state.spawned[1].prompt[0].text, /^name: researcher/m)
   await assert.rejects(() => subagent.execute({ agent: 'nope', task: 'x' }, exec), /unknown subagent "nope"/)
 
   assert.deepEqual(quiz.parameters.required, ['question', 'options', 'correctAnswer', 'explanation'])
@@ -88,9 +112,15 @@ const exec = { agent: { session: { id: 's1' } }, callId: 'call-1', signal: new A
   const { ctx, tools, listeners } = makeCtx({ answers: ['ack'] })
   applyTeach(ctx)
   const { readState } = await import('../lib/state.js')
-  const session = { id: 's3' }
+  const session = { id: 's3', agentPreset: 'learn' }
   const say = (content) => fire(listeners, 'session/event', session, { message: { role: 'assistant', content } })
   const ask = (content) => fire(listeners, 'session/event', session, { message: { role: 'user', content } })
+
+  // The Session header says which preset runs here; the route needs it to hide
+  // the tab from sessions that are not 学习模式.
+  const { knownPreset } = await import('../lib/state.js')
+  await ask('Why does TCP retransmit?')
+  assert.equal(knownPreset('s3'), 'learn', 'the tab router learns the preset from the Session header')
 
   // The learner's own words are the goal on the tab header.
   await ask('Why does TCP retransmit?\n\nI keep seeing resets.')

@@ -3,8 +3,9 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { DONT_KNOW_LABEL, displayOrder, gradeSelection, normalizeOptions, resultText } from '../lib/quiz.js'
-import { askAnswerBlock, callout, quizAnswerBlock, quizQuestionBlock, teacherBlock, userBlock } from '../lib/mdlog.js'
+import { CANCELLED_QUIZ, DONT_KNOW_LABEL, answerCard, displayOrder, gradeSelection, normalizeOptions, resultText } from '../lib/quiz.js'
+import { CANCELLED_ASK, askAnswers, askCard, askText } from '../lib/ask.js'
+import { askAnswerBlock, askQuestionBlock, callout, quizAnswerBlock, quizQuestionBlock, skillNote, teacherBlock, userBlock } from '../lib/mdlog.js'
 
 const ROOT = join(fileURLToPath(new URL('.', import.meta.url)), '..')
 let checks = 0
@@ -88,13 +89,26 @@ test('result text keeps the reference wording', () => {
 
 test('markdown callouts are shaped for Obsidian', () => {
   assert.equal(callout('quote', 'YOU', ['a', '', 'b']), '> [!quote] YOU\n> a\n>\n> b')
-  assert.equal(userBlock('hi\nthere'), '> [!quote] YOU\n> hi\n> there')
-  assert.match(teacherBlock('done'), /^> \[!abstract\] PI/)
-  assert.match(quizQuestionBlock({ question: 'Q?', options: [{ label: 'a' }, { label: 'b' }] }), /- \*\*1\.\*\* a/)
-  assert.match(quizAnswerBlock({ dontKnow: true }), /^> \[!success\] Quiz — I don't know/)
-  assert.match(quizAnswerBlock({ correct: true }), /correct ✓/)
-  assert.match(quizAnswerBlock({ correct: false }), /incorrect ✗/)
-  assert.match(askAnswerBlock({ questions: [{ id: 'q', question: 'Which?' }], answers: [{ id: 'q', selected: ['this'] }] }), /Which\?:\*\* this/)
+  // pi leaves the prose unquoted under the callout header
+  assert.equal(userBlock('hi\nthere'), '> [!quote] YOU\n\nhi\nthere')
+  assert.equal(teacherBlock('done'), '> [!abstract] PI\n\ndone')
+  assert.equal(skillNote('teach'), '> [!note] SKILL loaded: teach')
+
+  const asked = quizQuestionBlock({ question: 'Q?', details: 'd', options: [{ label: 'a' }, { label: 'b' }] })
+  assert.equal(asked, '> [!question] Quiz\n> Q?\n>\n> d\n>\n> 1. a\n> 2. b')
+
+  assert.match(quizAnswerBlock({ dontKnow: true }), /^> \[!question\] Quiz — I don't know$/m)
+  assert.match(quizAnswerBlock({ correct: true }), /^> \[!success\] Quiz — correct ✓$/m)
+  assert.match(
+    quizAnswerBlock({ correct: false, answers: [{ position: 2, label: 'b' }], correctPositions: [1], note: 'n', explanation: 'e' }),
+    /^> \[!failure\] Quiz — incorrect ✗$/m,
+  )
+  assert.match(quizAnswerBlock({ cancelled: true }), /^> \[!warning\] Quiz — cancelled$/m)
+  assert.match(quizAnswerBlock({ unavailable: true, message: 'quiz requires interactive mode UI' }), /^> \[!warning\] Quiz — unavailable$/m)
+
+  const answered = askAnswerBlock({ status: 'answered', answers: askAnswers({ options: [{ label: 'rewrite' }, { label: 'move on' }], selected: ['move on'] }) })
+  assert.equal(answered, '> [!example] Answer\n> 2. move on')
+  assert.equal(askAnswerBlock({ status: 'cancelled', answers: [] }), '> [!example] Answer\n> (no answer)')
 })
 
 test('shipped skills are learn-main verbatim and name pi\'s own calls', () => {
@@ -110,6 +124,56 @@ test('shipped skills are learn-main verbatim and name pi\'s own calls', () => {
   assert.match(visualize, /subagent\(agent="svg-maker"/)
   // learn-main's own Obsidian embed, kept as written.
   assert.match(visualize, /!\[\[viz-/)
+})
+
+ test('one preset only, and it carries the makers\' tools', () => {
+  const patch = readFileSync(new URL('../cordis.patch.yml', import.meta.url), 'utf8')
+  assert.equal((patch.match(/'@deepseek-ai\/dsh-agent-preset'/g) ?? []).length, 1)
+  assert.match(patch, /id: learn\n/)
+  assert.match(patch, /name: dsh-learn\/visual-tools/)
+  for (const file of ['researcher.md', 'mermaid-maker.md', 'svg-maker.md']) {
+    const role = readFileSync(new URL(`../agents/${file}`, import.meta.url), 'utf8')
+    assert.match(role, /^---\n/, `${file} keeps pi's frontmatter, verbatim`)
+  }
+})
+
+test('ask answers read the way pi prints them', () => {
+  const options = [
+    { label: 'rewrite it' },
+    { label: 'move on' },
+  ]
+  assert.equal(askCard({ cancelled: true }), CANCELLED_ASK)
+  assert.equal(askCard({ answers: askAnswers({ options, selected: ['move on'] }) }), '✓ 2. move on')
+  assert.equal(
+    askCard({ answers: askAnswers({ options, selected: ['move on'], custom: 'but slowly' }) }),
+    '✓ 2. move on\n✓ Other: but slowly',
+  )
+  assert.equal(askCard({ answers: [] }), '✓ (empty response)')
+  assert.equal(askCard({ answers: askAnswers({ options, selected: ['something else'] }) }), '✓ 0. something else')
+
+  assert.equal(askText(askAnswers({ options, selected: ['move on'] })), 'User selected: 2. move on')
+  assert.equal(
+    askText(askAnswers({ options, selected: ['rewrite it', 'move on'] }), true),
+    'User selected:\n- 1. rewrite it\n- 2. move on',
+  )
+  assert.equal(askText(askAnswers({ options, selected: ['move on'], custom: 'but slowly' }), true), 'User selected:\n- 2. move on\n- Other: but slowly')
+  assert.equal(askText(askAnswers({ custom: 'just tell me' })), 'User answered: just tell me')
+  assert.equal(askText(askAnswers({})), 'User submitted an empty response')
+
+  const block = askAnswerBlock({
+    status: 'answered',
+    answers: askAnswers({ options, selected: ['move on'] }),
+  })
+  assert.match(block, /^> \[!example\] Answer$/m)
+  assert.match(block, /^> 2\. move on$/m)
+})
+
+test('the Client draws a call row for both tools', () => {
+  const client = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+  // pi's call line lives in the Client: the web renderer picks it up by wire name.
+  assert.match(client, /tool\.call\.toolview/)
+  assert.match(client, /\[\['quiz', QuizCallView\], \['learn_ask', AskCallView\]\]/)
+  assert.match(client, /`Options: \$\{head\.options\.join\(', '\)\}`/)
 })
 
 console.log(`\n${checks} checks passed`)

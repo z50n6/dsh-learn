@@ -25,6 +25,7 @@ export function makeCtx({ answers, childOutput = 'RESULT:\nfilename: viz-x-1.png
       listeners[name].push(handler)
     },
     get(name) {
+      if (name === 'commands') return { register: (definition) => commands.push(definition) }
       if (name === 'userQuestions') {
         return {
           ask: async (request) => {

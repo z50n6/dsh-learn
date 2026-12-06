@@ -1,10 +1,13 @@
 /**
- * 学习 tab — a `conversation.view` entry that shows the lesson's dependency
- * graph, the figures the makers published, and every quiz answer so far.
+ * 学习 tab + the question modal.
  *
- * The Host half (lib/index.js) serves `/dsh-learn/state?session=<id>` and the
- * figure bytes; this half polls the state file and draws it. No build step and
- * no third-party code: React comes from the shell's module loader.
+ * Two surfaces, both fed by the host half (lib/index.js):
+ *   学习   (`conversation.view`)          — the dependency path, the figures, the quiz history
+ *   modal  (`conversation.composer.dock`) — a waiting question, so answering never
+ *                                          means scrolling back to the tool card
+ *
+ * Everything polls `/dsh-learn/*`; no build step, no third-party code — React
+ * comes from the shell's module loader.
  */
 window.__ModuleLoader__.load({
   id: 'dsh-learn',
@@ -12,247 +15,188 @@ window.__ModuleLoader__.load({
     const React = require('react')
     const h = React.createElement
 
-    const NODE_W = 250
-    const NODE_H = 74
-    const GAP_X = 94
-    const GAP_Y = 88
-    const PAD = 12
-
     const CSS = `
       .lv { height: 100%; padding: 20px 26px 22px; display: flex; flex-direction: column; gap: 16px;
         color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-layer-1);
         font: 400 13px/1.55 var(--dsw-font-family, system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif); }
       .lv * { box-sizing: border-box; }
       .lv-dim { color: var(--dsw-alias-label-tertiary); }
+
       .lv-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 28px; }
       .lv-kicker { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: 12px;
         letter-spacing: .06em; color: var(--dsw-alias-label-tertiary); }
       .lv-phase { padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 550;
         background: color-mix(in oklab, var(--dsw-alias-state-business-primary) 13%, transparent);
         color: var(--dsw-alias-state-business-primary); }
-      .lv-goal h1 { margin: 0 0 5px; font-size: 20px; font-weight: 650; line-height: 1.25; letter-spacing: -.01em; }
+      .lv h1 { margin: 0 0 5px; font-size: 20px; font-weight: 650; line-height: 1.3; letter-spacing: -.01em; }
       .lv-sub { margin: 0; font-size: 13px; color: var(--dsw-alias-label-tertiary); }
       .lv-sub b { color: var(--dsw-alias-label-primary); font-weight: 550; }
-      .lv-meter { flex: none; width: 170px; text-align: right; }
-      .lv-meter-num { color: var(--dsw-alias-label-tertiary); font-variant-numeric: tabular-nums; }
-      .lv-meter-num b { font-size: 24px; font-weight: 600; color: var(--dsw-alias-label-primary); letter-spacing: -.02em; }
-      .lv-bar { margin: 7px 0 6px; height: 4px; border-radius: 999px; background: var(--dsw-alias-border-l2); overflow: hidden; }
-      .lv-bar i { display: block; height: 100%; border-radius: 999px; background: var(--dsw-alias-state-success-primary); }
-      .lv-hint { margin: 0; font-size: 12px; line-height: 1.45; color: var(--dsw-alias-label-tertiary); }
-      .lv-body { display: flex; gap: 26px; flex: 1; min-height: 0; }
-      .lv-scroll { flex: none; overflow: auto; }
-      .lv-map { position: relative; }
-      .lv-edges { position: absolute; inset: 0; overflow: visible; }
-      .lv-edge { fill: none; stroke: var(--dsw-alias-border-l3, #d7d9de); stroke-width: 1.4; }
-      .lv-edge.on { stroke: var(--dsw-alias-state-business-primary); stroke-width: 1.8; }
-      .lv-node { position: absolute; width: ${NODE_W}px; min-height: ${NODE_H}px; padding: 9px 12px 10px 14px;
-        border: 1px solid var(--dsw-alias-border-l2); border-radius: 12px; background: var(--dsw-alias-bg-base); }
-      .lv-node::before { content: ""; position: absolute; left: 0; top: 11px; bottom: 11px; width: 2px; border-radius: 2px;
-        background: var(--dsw-alias-border-l3, #d7d9de); }
-      .lv-node h3 { margin: 0 0 3px; padding-right: 50px; font-size: 13px; font-weight: 550; line-height: 1.35; }
-      .lv-node p { margin: 0; font-size: 12px; line-height: 1.45; color: var(--dsw-alias-label-tertiary); }
-      .lv-flag { position: absolute; top: 8px; right: 10px; font-size: 12px; font-weight: 600; }
-      .lv-node[data-st="passed"] { border-color: color-mix(in oklab, #17603c 32%, var(--dsw-alias-border-l2)); }
-      .lv-node[data-st="passed"]::before { background: #17603c; }
-      .lv-node[data-st="passed"] .lv-flag { color: #17603c; }
-      .lv-node[data-st="now"] { border-color: color-mix(in oklab, var(--dsw-alias-state-business-primary) 50%, var(--dsw-alias-border-l2));
-        background: color-mix(in oklab, var(--dsw-alias-state-business-primary) 6%, var(--dsw-alias-bg-base)); }
-      .lv-node[data-st="now"]::before { background: var(--dsw-alias-state-business-primary); }
-      .lv-node[data-st="now"] .lv-flag { color: var(--dsw-alias-state-business-primary); }
-      .lv-node[data-st="weak"] { border-color: color-mix(in oklab, #a35f00 34%, var(--dsw-alias-border-l2)); }
-      .lv-node[data-st="weak"]::before { background: #a35f00; }
-      .lv-node[data-st="weak"] .lv-flag { color: #a35f00; }
-      .lv-legend { display: flex; gap: 16px; padding: 10px 0 0 2px; font-size: 12px; color: var(--dsw-alias-label-tertiary); }
-      .lv-legend span { display: inline-flex; align-items: center; gap: 5px; }
-      .lv-legend i { width: 7px; height: 7px; border-radius: 999px; background: var(--dsw-alias-border-l3, #d7d9de); }
+      .lv-meter { flex: none; width: 188px; text-align: right; }
+      .lv-meter-num { font-size: 12px; color: var(--dsw-alias-label-tertiary); font-variant-numeric: tabular-nums; }
+      .lv-meter-num b { font-size: 22px; font-weight: 600; color: var(--dsw-alias-label-primary); }
+      .lv-bar { margin: 6px 0 5px; height: 4px; border-radius: 999px; background: var(--dsw-alias-border-l2); overflow: hidden; }
+      .lv-bar i { display: block; height: 100%; background: var(--dsw-alias-state-success-primary); border-radius: 999px; }
+      .lv-hint { margin: 0; font-size: 12px; line-height: 1.4; color: var(--dsw-alias-label-tertiary); }
+
+      /* pi draws a tool call as one line — the name, then what the call is about.
+         These two rows keep that shape inside the DSH transcript. */
+      .lv-tool { display: flex; flex-direction: column; gap: 5px; margin: 3px 0; font-size: 13px; }
+      .lv-tool-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; }
+      .lv-tool-name { font: 500 12px/1.4 var(--dsw-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+        color: var(--dsw-alias-label-tertiary); }
+      .lv-tool-q { color: var(--dsw-alias-label-primary); font-weight: 550; }
+      .lv-tool-tag { font-size: 12px; color: var(--dsw-alias-label-tertiary); }
+      .lv-tool-opts { font-size: 12px; line-height: 1.5; color: var(--dsw-alias-label-secondary); }
+      .lv-tool-body { white-space: pre-wrap; padding: 8px 10px; border-radius: 8px; font-size: 12.5px; line-height: 1.75;
+        color: var(--dsw-alias-label-secondary); background: var(--dsw-alias-bg-layer-2);
+        border: 1px solid var(--dsw-alias-border-l1); }
+      .lv-tool-body.failed { border-color: var(--dsw-alias-state-error-primary); }
+      .lv-tool-line.yes { color: var(--dsw-alias-state-success-primary); }
+      .lv-tool-line.no { color: var(--dsw-alias-state-error-primary); }
+
+      .lv-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 336px; gap: 22px; }
+      .lv-path { min-height: 0; overflow: auto; padding: 2px 4px 4px 2px; }
+      .lv-up { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; font-size: 12px;
+        color: var(--dsw-alias-label-tertiary); }
+      .lv-up i { width: 9px; height: 9px; border-radius: 50%; background: var(--dsw-alias-border-l2); }
+      .lv-step { display: grid; grid-template-columns: 22px minmax(0, 1fr); column-gap: 12px; }
+      .lv-gut { position: relative; }
+      .lv-gut::before { content: ""; position: absolute; left: 10px; top: 0; bottom: 0; width: 1px;
+        background: var(--dsw-alias-border-l2); }
+      .lv-step:first-of-type .lv-gut::before { top: 14px; }
+      .lv-step:last-of-type .lv-gut::before { bottom: calc(100% - 16px); }
+      .lv-gut i { position: absolute; left: 5px; top: 10px; width: 11px; height: 11px; border-radius: 50%;
+        background: var(--dsw-alias-bg-layer-1); border: 2px solid var(--dsw-alias-border-l2); }
+      .lv-step[data-st="passed"] .lv-gut i { background: #17603c; border-color: #17603c; }
+      .lv-step[data-st="now"] .lv-gut i { background: var(--dsw-alias-state-business-primary);
+        border-color: var(--dsw-alias-state-business-primary);
+        box-shadow: 0 0 0 3px color-mix(in oklab, var(--dsw-alias-state-business-primary) 22%, transparent); }
+      .lv-step[data-st="weak"] .lv-gut i { background: #8a4b00; border-color: #8a4b00; }
+      .lv-pill { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px;
+        border: 1px solid var(--dsw-alias-border-l2); border-radius: 11px; background: var(--dsw-alias-bg-base); }
+      .lv-step[data-st="now"] .lv-pill { border-color: color-mix(in oklab, var(--dsw-alias-state-business-primary) 55%, transparent);
+        background: color-mix(in oklab, var(--dsw-alias-state-business-primary) 7%, var(--dsw-alias-bg-base)); }
+      .lv-step[data-st="passed"] .lv-pill { background: color-mix(in oklab, #17603c 8%, var(--dsw-alias-bg-base));
+        border-color: color-mix(in oklab, #17603c 28%, var(--dsw-alias-border-l2)); }
+      .lv-step[data-st="weak"] .lv-pill { background: color-mix(in oklab, #8a4b00 9%, var(--dsw-alias-bg-base));
+        border-color: color-mix(in oklab, #8a4b00 30%, var(--dsw-alias-border-l2)); }
+      .lv-pill h3 { margin: 0 0 2px; font-size: 13px; font-weight: 550; line-height: 1.4; }
+      .lv-pill p { margin: 0; font-size: 12px; line-height: 1.45; color: var(--dsw-alias-label-tertiary); }
+      .lv-tag { flex: none; margin-left: auto; font-size: 12px; color: var(--dsw-alias-label-tertiary); white-space: nowrap; }
+      .lv-step[data-st="now"] .lv-tag { color: var(--dsw-alias-state-business-primary); font-weight: 550; }
+      .lv-step[data-st="weak"] .lv-tag { color: #8a4b00; }
+      .lv-why { display: flex; align-items: center; gap: 8px; margin: 6px 0 6px 34px; font-size: 12px;
+        color: var(--dsw-alias-label-tertiary); }
+      .lv-why::before { content: "↳"; color: var(--dsw-alias-label-caption); }
+      .lv-ghost { display: flex; align-items: center; gap: 10px; margin: 0 0 2px; padding: 8px 12px;
+        border: 1px dashed var(--dsw-alias-border-l2); border-radius: 11px; font-size: 13px;
+        color: var(--dsw-alias-label-secondary); }
+      .lv-ghost span { font-size: 12px; color: var(--dsw-alias-label-tertiary); margin-left: auto; }
+      .lv-legend { display: flex; gap: 18px; margin-top: 14px; padding-top: 12px;
+        border-top: 1px solid var(--dsw-alias-border-l2); font-size: 12px; color: var(--dsw-alias-label-tertiary); }
+      .lv-legend span { display: flex; align-items: center; gap: 6px; }
+      .lv-legend i { width: 8px; height: 8px; border-radius: 50%; background: var(--dsw-alias-border-l2); }
       .lv-legend i[data-k="ok"] { background: #17603c; }
       .lv-legend i[data-k="now"] { background: var(--dsw-alias-state-business-primary); }
-      .lv-legend i[data-k="weak"] { background: #a35f00; }
-      .lv-rail { flex: 1; min-width: 240px; display: flex; flex-direction: column; gap: 18px; overflow: auto; }
-      .lv-block h2 { display: flex; align-items: baseline; gap: 7px; margin: 0 0 9px; font-size: 12px; font-weight: 600;
-        letter-spacing: .04em; color: var(--dsw-alias-label-tertiary); }
-      .lv-count { font-size: 12px; font-weight: 500; letter-spacing: 0; color: var(--dsw-alias-label-caption); }
-      .lv-shots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-      .lv-shot { margin: 0; border: 1px solid var(--dsw-alias-border-l2); border-radius: 10px; overflow: hidden;
-        background: var(--dsw-alias-bg-base); cursor: zoom-in; }
-      .lv-shot img { display: block; width: 100%; height: 56px; object-fit: contain; background: #fff; }
-      .lv-shot figcaption { padding: 6px 7px; font-size: 12px; color: var(--dsw-alias-label-tertiary);
-        white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-      .lv-quiz { list-style: none; margin: 0; padding: 0; border: 1px solid var(--dsw-alias-border-l2);
-        border-radius: 12px; background: var(--dsw-alias-bg-base); }
-      .lv-quiz li { display: flex; align-items: flex-start; gap: 9px; padding: 9px 11px; border-top: 1px solid var(--dsw-alias-border-l2); }
-      .lv-quiz li:first-child { border-top: 0; }
-      .lv-q { flex: 1; min-width: 0; font-size: 13px; line-height: 1.45; }
-      .lv-q em { display: block; font-style: normal; font-size: 12px; margin-top: 2px; color: var(--dsw-alias-label-tertiary); }
-      .lv-mark { flex: none; width: 18px; height: 18px; margin-top: 1px; border-radius: 999px; display: grid;
-        place-items: center; font-size: 12px; font-weight: 700; }
-      .lv-mark[data-k="ok"] { background: color-mix(in oklab, #17603c 15%, transparent); color: #17603c; }
-      .lv-mark[data-k="no"] { background: color-mix(in oklab, #b42318 14%, transparent); color: #b42318; }
-      .lv-mark[data-k="dk"] { background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-tertiary); }
-      .lv-empty { flex: 1; display: flex; align-items: center; justify-content: center; flex-direction: column;
-        gap: 10px; text-align: center; }
-      .lv-empty h2 { margin: 0; font-size: 16px; font-weight: 600; }
-      .lv-empty p { margin: 0; max-width: 34em; font-size: 13px; line-height: 1.65; color: var(--dsw-alias-label-tertiary); }
+      .lv-legend i[data-k="weak"] { background: #8a4b00; }
+
+      .lv-rail { min-height: 0; display: flex; flex-direction: column; gap: 16px; overflow: auto; }
+      .lv-block h2 { display: flex; align-items: baseline; gap: 8px; margin: 0 0 9px; font-size: 13px; font-weight: 600; }
+      .lv-count { font-size: 12px; font-weight: 400; color: var(--dsw-alias-label-tertiary); }
+      .lv-figs { display: flex; flex-direction: column; gap: 8px; }
+      .lv-fig { margin: 0; }
+      .lv-thumb { width: 100%; height: 104px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 10px;
+        overflow: hidden; background: #fff; }
+      .lv-thumb img { display: block; width: 100%; height: 100%; object-fit: contain; }
+      .lv-fig figcaption { display: flex; justify-content: space-between; gap: 8px; margin-top: 5px; font-size: 12px;
+        color: var(--dsw-alias-label-secondary); }
+      .lv-kind { flex: none; color: var(--dsw-alias-label-tertiary); }
+      .lv-quiz { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 9px; }
+      .lv-quiz li { display: flex; gap: 9px; min-width: 0; }
+      .lv-q { min-width: 0; font-size: 13px; line-height: 1.4; overflow: hidden; }
+      .lv-q em { display: block; margin-top: 2px; font-size: 12px; font-style: normal;
+        color: var(--dsw-alias-label-tertiary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .lv-mark { flex: none; width: 19px; height: 19px; margin-top: 1px; display: grid; place-items: center;
+        border-radius: 50%; font-size: 12px; font-weight: 700; background: var(--dsw-alias-bg-layer-2);
+        color: var(--dsw-alias-label-tertiary); }
+      .lv-mark[data-k="ok"] { background: color-mix(in oklab, #17603c 14%, transparent); color: #17603c; }
+      .lv-mark[data-k="no"] { background: color-mix(in oklab, #b42318 13%, transparent); color: #a32a1e; }
+      .lv-pad { padding: 12px; border: 1px dashed var(--dsw-alias-border-l2); border-radius: 10px;
+        font-size: 12px; color: var(--dsw-alias-label-tertiary); margin: 0; }
+
+      .lv-empty { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 336px; gap: 22px; }
+      .lv-empty-card { border: 1px dashed var(--dsw-alias-border-l2); border-radius: 14px; padding: 30px 30px 26px;
+        display: flex; flex-direction: column; justify-content: center; gap: 10px; }
+      .lv-empty-card h2 { margin: 0; font-size: 16px; font-weight: 600; }
+      .lv-empty-card p { margin: 0; max-width: 42em; font-size: 13px; color: var(--dsw-alias-label-tertiary); }
+      .lv-empty-card ol { margin: 8px 0 0; padding-left: 20px; font-size: 13px;
+        color: var(--dsw-alias-label-secondary); display: flex; flex-direction: column; gap: 4px; }
+
+      .lv-layer { position: fixed; inset: 0; display: grid; place-items: center; z-index: 60;
+        background: rgba(12,14,18,.44); }
+      .lv-modal { width: 560px; max-width: calc(100vw - 48px); padding: 22px 24px 18px; border-radius: 16px;
+        background: var(--dsw-alias-bg-layer-1); border: 1px solid var(--dsw-alias-border-l2);
+        box-shadow: 0 24px 60px rgba(0,0,0,.28); }
+      .lv-modal-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px;
+        font-size: 12px; color: var(--dsw-alias-label-tertiary); }
+      .lv-dots { display: flex; gap: 4px; }
+      .lv-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--dsw-alias-border-l2); }
+      .lv-dots i[data-on="1"] { background: var(--dsw-alias-state-business-primary); }
+      .lv-modal h2 { margin: 0 0 4px; font-size: 17px; font-weight: 600; line-height: 1.35; }
+      .lv-detail { margin: 0 0 14px; font-size: 13px; color: var(--dsw-alias-label-tertiary); }
+      .lv-opts { display: flex; flex-direction: column; gap: 9px; margin: 0 0 14px; }
+      .lv-opt { display: flex; align-items: flex-start; gap: 11px; padding: 11px 13px; text-align: left;
+        border: 1px solid var(--dsw-alias-border-l2); border-radius: 11px; background: var(--dsw-alias-bg-base);
+        font: inherit; font-size: 13px; color: inherit; cursor: pointer; }
+      .lv-opt b { flex: none; width: 21px; height: 21px; border-radius: 6px; display: grid; place-items: center;
+        background: var(--dsw-alias-bg-layer-2); font-size: 12px; font-weight: 600;
+        color: var(--dsw-alias-label-secondary); }
+      .lv-opt em { display: block; margin-top: 2px; font-size: 12px; font-style: normal;
+        color: var(--dsw-alias-label-tertiary); }
+      .lv-opt[data-on="1"] { border-color: var(--dsw-alias-state-business-primary);
+        background: color-mix(in oklab, var(--dsw-alias-state-business-primary) 7%, var(--dsw-alias-bg-base)); }
+      .lv-opt[data-on="1"] b { background: var(--dsw-alias-state-business-primary); color: #fff; }
+      .lv-note { width: 100%; margin: 0 0 14px; padding: 9px 11px; border-radius: 10px; font: inherit; font-size: 13px;
+        border: 1px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-base); color: inherit; }
+      .lv-modal-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px;
+        padding-top: 12px; border-top: 1px solid var(--dsw-alias-border-l2); }
+      .lv-modal-foot p { margin: 0; font-size: 12px; color: var(--dsw-alias-label-tertiary); }
+      .lv-acts { display: flex; gap: 8px; }
+      .lv-btn { padding: 7px 16px; border-radius: 9px; border: 1px solid var(--dsw-alias-border-l2);
+        background: var(--dsw-alias-bg-base); font: inherit; font-size: 13px; color: inherit; cursor: pointer; }
+      .lv-btn.primary { border-color: var(--dsw-alias-btn); background: var(--dsw-alias-btn);
+        color: var(--dsw-alias-btn-fg); font-weight: 550; }
+      .lv-btn[disabled] { opacity: .55; cursor: default; }
+      .lv-err { margin: 0 0 10px; font-size: 12px; color: #a32a1e; }
     `
 
-    function useLearnState(sessionId) {
-      const [state, setState] = React.useState(undefined)
+    const PHASES = { probe: '探边界', plan: '定计划', teach: '教学', done: '已收口' }
+    const DONT_KNOW = "I don't know"
+
+    /** Poll one JSON endpoint until the component goes away. */
+    function usePoll(url, interval) {
+      const [body, setBody] = React.useState(undefined)
       React.useEffect(() => {
-        if (!sessionId) return undefined
+        if (!url) return undefined
         let stopped = false
         let timer
-        const url = `/dsh-learn/state?session=${encodeURIComponent(sessionId)}`
         const tick = async () => {
           try {
             const response = await fetch(url, { cache: 'no-store' })
-            const body = await response.json()
-            if (!stopped) setState(body?.state ?? null)
+            const parsed = response.ok ? await response.json() : null
+            if (!stopped) setBody(parsed)
           } catch {
-            if (!stopped) setState((previous) => previous === undefined ? null : previous)
+            // Host unreachable: keep the last good body.
           }
-          if (!stopped) timer = setTimeout(tick, 2000)
+          if (!stopped) timer = setTimeout(tick, interval)
         }
         tick()
         return () => { stopped = true; clearTimeout(timer) }
-      }, [sessionId])
-      return state
+      }, [url, interval])
+      return body
     }
 
-    /** Longest-path depth per node; cycles fall back to column 0. */
-    function layout(nodes, edges) {
-      const known = new Set(nodes.map((node) => node.id))
-      const parents = new Map(nodes.map((node) => [node.id, []]))
-      for (const edge of edges) {
-        if (known.has(edge.from) && known.has(edge.to)) parents.get(edge.to).push(edge.from)
-      }
-      const depth = new Map()
-      const visit = (id, seen) => {
-        if (depth.has(id)) return depth.get(id)
-        if (seen.has(id)) return 0
-        seen.add(id)
-        const above = parents.get(id) ?? []
-        const value = above.length === 0 ? 0 : Math.max(...above.map((parent) => visit(parent, seen) + 1))
-        depth.set(id, value)
-        return value
-      }
-      for (const node of nodes) visit(node.id, new Set())
-      const rows = new Map()
-      for (const node of nodes) {
-        const column = depth.get(node.id) ?? 0
-        if (!rows.has(column)) rows.set(column, [])
-        rows.get(column).push(node)
-      }
-      const placed = new Map()
-      let columns = 0
-      let deepest = 0
-      for (const [column, members] of rows) {
-        columns = Math.max(columns, column + 1)
-        deepest = Math.max(deepest, members.length)
-        members.forEach((node, index) => {
-          placed.set(node.id, {
-            x: PAD + column * (NODE_W + GAP_X),
-            y: PAD + index * (NODE_H + GAP_Y),
-            column,
-          })
-        })
-      }
-      return {
-        placed,
-        width: PAD * 2 + columns * NODE_W + Math.max(0, columns - 1) * GAP_X,
-        height: PAD * 2 + deepest * NODE_H + Math.max(0, deepest - 1) * GAP_Y,
-      }
-    }
-
-    function edgePath(from, to) {
-      const x1 = from.x + NODE_W / 2
-      const y1 = from.y + NODE_H
-      const x2 = to.x + NODE_W / 2
-      const y2 = to.y
-      const mid = (y1 + y2) / 2
-      return `M${x1} ${y1} C${x1} ${mid}, ${x2} ${mid}, ${x2} ${y2 - 6}`
-    }
-
-    const PHASES = { probe: '探边界', plan: '定计划', teach: '教学', done: '已收口' }
-
-    function Roadmap({ state, sessionId }) {
-      const { placed, width, height } = layout(state.nodes, state.edges)
-      const now = state.nodes.find((node) => node.status === 'now')
-      return h('div', { className: 'lv-scroll' },
-        h('div', { className: 'lv-map', style: { width, height } },
-          h('svg', { className: 'lv-edges', viewBox: `0 0 ${width} ${height}`, 'aria-hidden': true },
-            h('defs', null,
-              h('marker', {
-                id: 'lv-arrow', viewBox: '0 0 8 8', refX: 7, refY: 4,
-                markerWidth: 7, markerHeight: 7, orient: 'auto',
-              }, h('path', { d: 'M0 0.6 L7 4 L0 7.4 z', fill: 'currentColor' }))),
-            h('g', { color: 'var(--dsw-alias-border-l3, #d7d9de)' },
-              state.edges.map((edge) => {
-                const from = placed.get(edge.from)
-                const to = placed.get(edge.to)
-                if (!from || !to) return null
-                const on = now !== undefined && (now.id === edge.from || now.id === edge.to)
-                return h('path', {
-                  key: `${edge.from}-${edge.to}`,
-                  className: on ? 'lv-edge on' : 'lv-edge',
-                  d: edgePath(from, to),
-                  markerEnd: 'url(#lv-arrow)',
-                })
-              }))),
-          state.nodes.map((node) => {
-            const at = placed.get(node.id) ?? { x: 0, y: 0 }
-            const flag = node.status === 'passed' ? '已通过' : node.status === 'now' ? '在讲' : node.status === 'weak' ? '要再讲' : null
-            return h('article', {
-              key: node.id,
-              className: 'lv-node',
-              'data-st': node.status,
-              style: { left: at.x, top: at.y },
-            },
-            flag === null ? null : h('span', { className: 'lv-flag' }, flag),
-            h('h3', null, node.title),
-            node.note ? h('p', null, node.note) : null)
-          })),
-        h('div', { className: 'lv-legend' },
-          h('span', null, h('i', { 'data-k': 'ok' }), '已通过'),
-          h('span', null, h('i', { 'data-k': 'now' }), '在讲'),
-          h('span', null, h('i', { 'data-k': 'weak' }), '要再讲'),
-          h('span', null, h('i', null), '没讲')))
-    }
-
-    function Rail({ state, sessionId }) {
-      const figureUrl = (id) => `/dsh-learn/figure/${encodeURIComponent(sessionId)}/${encodeURIComponent(id)}`
-      const quizzes = state.quizzes.slice().reverse()
-      return h('aside', { className: 'lv-rail' },
-        h('section', { className: 'lv-block' },
-          h('h2', null, '图 ', h('span', { className: 'lv-count' }, `${state.figures.length} 张`)),
-          state.figures.length === 0
-            ? h('p', { className: 'lv-hint' }, '讲解里还没有用到图。需要时教师会派作图子代理。')
-            : h('div', { className: 'lv-shots' },
-              state.figures.slice().reverse().map((figure) => h('figure', { key: figure.id, className: 'lv-shot' },
-                h('img', { src: figureUrl(figure.id), alt: figure.caption, loading: 'lazy' }),
-                h('figcaption', { title: figure.caption }, figure.caption))))),
-        h('section', { className: 'lv-block' },
-          h('h2', null, '问答记录 ', h('span', { className: 'lv-count' }, `${state.quizzes.length} 道`)),
-          quizzes.length === 0
-            ? h('p', { className: 'lv-hint' }, '还没考过。教师会用 quiz 确认你真的懂了，而不是觉得自己懂了。')
-            : h('ul', { className: 'lv-quiz' },
-              quizzes.map((quiz) => {
-                const mark = quiz.status === 'correct'
-                  ? { kind: 'ok', glyph: '✓' }
-                  : quiz.status === 'incorrect' ? { kind: 'no', glyph: '✗' } : { kind: 'dk', glyph: '?' }
-                const detail = quiz.status === 'correct'
-                  ? `答对${quiz.note ? ` · ${quiz.note}` : ''}`
-                  : quiz.status === 'incorrect'
-                    ? `选了「${quiz.selected.join('、')}」· 正确是「${quiz.correct.join('、')}」${quiz.note ? ` · ${quiz.note}` : ''}`
-                    : `不知道 · 记忆缺口${quiz.note ? ` · ${quiz.note}` : ''}`
-                return h('li', { key: quiz.id },
-                  h('span', { className: 'lv-mark', 'data-k': mark.kind }, mark.glyph),
-                  h('div', { className: 'lv-q' }, quiz.question, h('em', null, detail)))
-              }))))
-    }
-
-    function LearnTabView(props) {
-      const sessionId = props.sessionId
-      const state = useLearnState(sessionId)
+    function useStyles() {
       React.useEffect(() => {
         if (document.getElementById('dsh-learn-style') !== null) return undefined
         const style = document.createElement('style')
@@ -261,8 +205,115 @@ window.__ModuleLoader__.load({
         document.head.appendChild(style)
         return undefined
       }, [])
+    }
 
-      const nodes = state?.nodes ?? []
+    const STATUS_TAG = { passed: '已通过', now: '在讲', weak: '要再讲' }
+
+    /** Why the next node follows from this one — the teacher's own edge label. */
+    function labelInto(edges, fromId) {
+      const edge = edges.find((candidate) => candidate.from === fromId && candidate.label)
+      return edge?.label
+    }
+
+    function Path({ state }) {
+      const nodes = state.nodes ?? []
+      const edges = state.edges ?? []
+      return h('section', { className: 'lv-path' },
+        h('div', { className: 'lv-up' }, h('i', null), '从这里开始'),
+        nodes.map((node, index) => {
+          const next = nodes[index + 1]
+          const why = next === undefined ? undefined : labelInto(edges, node.id) && edges.some((edge) => edge.from === node.id && edge.to === next.id)
+            ? labelInto(edges, node.id)
+            : undefined
+          const status = node.status ?? 'todo'
+          return h(React.Fragment, { key: node.id },
+            h('div', { className: 'lv-step', 'data-st': status },
+              h('div', { className: 'lv-gut' }, h('i', null)),
+              status === 'todo'
+                ? h('p', { className: 'lv-ghost' }, node.title, h('span', null, '待讲'))
+                : h('div', { className: 'lv-pill' },
+                  h('div', null,
+                    h('h3', null, node.title),
+                    node.note ? h('p', null, node.note) : null),
+                  h('span', { className: 'lv-tag' }, STATUS_TAG[status] ?? ''))),
+            why === undefined ? null : h('p', { className: 'lv-why' }, why))
+        }),
+        h('div', { className: 'lv-legend' },
+          h('span', null, h('i', { 'data-k': 'ok' }), '已通过'),
+          h('span', null, h('i', { 'data-k': 'now' }), '在讲'),
+          h('span', null, h('i', { 'data-k': 'weak' }), '要再讲'),
+          h('span', null, h('i', null), '未讲')))
+    }
+
+    function Rail({ state, sessionId }) {
+      const figureUrl = (id) => `/dsh-learn/figure/${encodeURIComponent(sessionId)}/${encodeURIComponent(id)}`
+      const quizzes = (state.quizzes ?? []).slice().reverse()
+      const figures = (state.figures ?? []).slice().reverse()
+      return h('aside', { className: 'lv-rail' },
+        h('section', { className: 'lv-block' },
+          h('h2', null, '图 ', h('span', { className: 'lv-count' }, `${figures.length} 张`)),
+          figures.length === 0
+            ? h('p', { className: 'lv-pad' }, '讲到说不清的地方，会自动画一张图放在这里。')
+            : h('div', { className: 'lv-figs' },
+              figures.map((figure) => h('figure', { key: figure.id, className: 'lv-fig' },
+                h('div', { className: 'lv-thumb' },
+                  h('img', { src: figureUrl(figure.id), alt: figure.caption, loading: 'lazy' })),
+                h('figcaption', null, h('span', null, figure.caption), h('span', { className: 'lv-kind' }, figure.kind === 'svg' ? 'SVG' : 'Mermaid')))))),
+        h('section', { className: 'lv-block' },
+          h('h2', null, '问答记录 ', h('span', { className: 'lv-count' }, `${quizzes.length} 道`)),
+          quizzes.length === 0
+            ? h('p', { className: 'lv-pad' }, '每次答题都会记在这里：✓ 答对、✗ 答错、? 不知道。')
+            : h('ul', { className: 'lv-quiz' },
+              quizzes.map((quiz) => {
+                const mark = quiz.status === 'correct'
+                  ? { kind: 'ok', glyph: '✓' }
+                  : quiz.status === 'incorrect' ? { kind: 'no', glyph: '✗' } : { kind: 'dk', glyph: '?' }
+                const detail = quiz.status === 'correct'
+                  ? `答对${quiz.note ? ` · ${quiz.note}` : ''}`
+                  : quiz.status === 'incorrect'
+                    ? `选了「${(quiz.selected ?? []).join('、')}」${quiz.note ? ` · ${quiz.note}` : ''}`
+                    : `不知道${quiz.note ? ` · ${quiz.note}` : ''}`
+                return h('li', { key: quiz.id },
+                  h('span', { className: 'lv-mark', 'data-k': mark.kind }, mark.glyph),
+                  h('div', { className: 'lv-q' }, quiz.question, h('em', null, detail)))
+              }))))
+    }
+
+    function Empty() {
+      return h('div', { className: 'lv-empty' },
+        h('div', { className: 'lv-empty-card' },
+          h('h2', null, '这里会长出一张依赖图'),
+          h('p', null, '还没开始学。在对话里问一个问题，教师会先探你的理解边缘、给出计划，然后把依赖图送到这里——每个节点是一条无条件真理，每条箭头是「我本可以怎么自己发现它」。'),
+          h('ol', null,
+            h('li', null, '先答两三道探底题（不知道也可以）'),
+            h('li', null, '教师给计划：一张 mermaid 依赖图'),
+            h('li', null, '逐节点讲解，每个节点都测一次'))),
+        h('aside', { className: 'lv-rail' },
+          h('section', { className: 'lv-block' },
+            h('h2', null, '图 ', h('span', { className: 'lv-count' }, '0 张')),
+            h('p', { className: 'lv-pad' }, '讲到说不清的地方，会自动画一张图放在这里。')),
+          h('section', { className: 'lv-block' },
+            h('h2', null, '问答记录 ', h('span', { className: 'lv-count' }, '0 道')),
+            h('p', { className: 'lv-pad' }, '每次答题都会记在这里：✓ 答对、✗ 答错、? 不知道。'))))
+    }
+
+    function LearnTabView(props) {
+      const sessionId = props.sessionId
+      useStyles()
+      const body = usePoll(sessionId ? `/dsh-learn/state?session=${encodeURIComponent(String(sessionId))}` : null, 2000)
+      const state = body?.state ?? null
+
+      if (state === null || (state.nodes ?? []).length === 0) {
+        return h('div', { className: 'lv' },
+          h('header', { className: 'lv-head' },
+            h('div', null,
+              h('p', { className: 'lv-kicker' }, '学习模式 · 依赖图',
+                state?.phase ? h('span', { className: 'lv-phase' }, PHASES[state.phase] ?? state.phase) : null),
+              h('h1', null, state?.goal ?? '这个会话还没有学习计划'))),
+          h(Empty))
+      }
+
+      const nodes = state.nodes ?? []
       const total = nodes.length
       const passed = nodes.filter((node) => node.status === 'passed').length
       const now = nodes.find((node) => node.status === 'now')
@@ -270,39 +321,252 @@ window.__ModuleLoader__.load({
 
       return h('div', { className: 'lv' },
         h('header', { className: 'lv-head' },
-          h('div', { className: 'lv-goal' },
+          h('div', null,
             h('p', { className: 'lv-kicker' }, '学习模式 · 依赖图',
-              state?.phase ? h('span', { className: 'lv-phase' }, PHASES[state.phase] ?? state.phase) : null),
-            h('h1', null, state?.goal ?? '这个会话还没有学习计划'),
-            total === 0
-              ? null
-              : h('p', { className: 'lv-sub' },
-                `${total} 个无条件真理，${passed} 个已通过`,
-                now ? ` · 正在讲「${now.title}」` : '')),
-          total === 0 ? null : h('div', { className: 'lv-meter' },
+              state.phase ? h('span', { className: 'lv-phase' }, PHASES[state.phase] ?? state.phase) : null),
+            h('h1', null, state.goal ?? '这一节'),
+            h('p', { className: 'lv-sub' },
+              h('b', null, String(total)), ' 个无条件真理，', h('b', null, String(passed)), ' 个已通过',
+              now ? ` · 正在讲「${now.title}」` : '')),
+          h('div', { className: 'lv-meter' },
             h('p', { className: 'lv-meter-num' }, h('b', null, String(passed)), ` / ${total} 节点`),
             h('div', { className: 'lv-bar' }, h('i', { style: { width: `${ratio}%` } })),
             h('p', { className: 'lv-hint' }, '每个节点过一道 quiz 才算懂'))),
-        total === 0
-          ? h('div', { className: 'lv-empty' },
-            h('h2', null, '还没开始学'),
-            h('p', null, '在「对话」里问一个问题，教师会先探你的理解边缘、给出计划，然后把依赖图登记到这里。图、问答都会随讲解自动长出来。'))
-          : h('div', { className: 'lv-body' },
-            h(Roadmap, { state, sessionId }),
-            h(Rail, { state, sessionId })),
-      )
+        h('div', { className: 'lv-body' },
+          h(Path, { state }),
+          h(Rail, { state, sessionId })))
     }
+
+    /** A question waiting for an answer — drawn over whatever the person is reading. */
+    function QuestionModal({ sessionId }) {
+      useStyles()
+      const body = usePoll(sessionId ? `/dsh-learn/pending?session=${encodeURIComponent(String(sessionId))}` : null, 2000)
+      const question = body?.questions?.[0] ?? null
+      const [selected, setSelected] = React.useState([])
+      const [note, setNote] = React.useState('')
+      const [busy, setBusy] = React.useState(false)
+      const [error, setError] = React.useState(null)
+
+      const callId = question?.callId ?? null
+      React.useEffect(() => {
+        setSelected([])
+        setNote('')
+        setError(null)
+      }, [callId])
+
+      if (question === null) return null
+
+      const options = [...(question.options ?? [])]
+      if (question.kind === 'quiz') options.push({ label: DONT_KNOW })
+
+      const toggle = (label) => {
+        if (question.multiSelect) {
+          setSelected((previous) => previous.includes(label) ? previous.filter((item) => item !== label) : [...previous, label])
+        } else {
+          setSelected([label])
+        }
+      }
+
+      const submit = async () => {
+        setBusy(true)
+        setError(null)
+        try {
+          const response = await fetch('/dsh-learn/answer', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ session: String(sessionId), callId, selected, ...(note.trim() ? { custom: note.trim() } : {}) }),
+          })
+          const result = await response.json().catch(() => null)
+          if (!response.ok) setError(result?.error ?? '答案没有送到，稍后再试一次')
+        } catch (caught) {
+          setError(String(caught?.message ?? caught))
+        } finally {
+          setBusy(false)
+        }
+      }
+
+      return h('div', { className: 'lv-layer', role: 'dialog', 'aria-modal': 'true' },
+        h('div', { className: 'lv-modal' },
+          h('div', { className: 'lv-modal-top' },
+            h('span', null, question.kind === 'quiz' ? '选择题 · 作答' : '需要你决定'),
+            h('span', { className: 'lv-dots' }, [0, 1, 2].map((index) => h('i', { key: index, 'data-on': '1' })))),
+          h('h2', null, question.question),
+          question.detail ? h('p', { className: 'lv-detail' }, question.detail) : null,
+          options.length > 0
+            ? h('div', { className: 'lv-opts' },
+              options.map((option, index) => h('button', {
+                key: option.label,
+                type: 'button',
+                className: 'lv-opt',
+                'data-on': selected.includes(option.label) ? '1' : '0',
+                onClick: () => toggle(option.label),
+              },
+              h('b', null, String.fromCharCode(65 + index)),
+              h('span', null, option.label, option.description ? h('em', null, option.description) : null))))
+            : null,
+          note.trim() === '' && selected.length === 0 && options.length > 0
+            ? null
+            : h('input', {
+              className: 'lv-note',
+              placeholder: '也可以写一句自己的说法（可选）',
+              value: note,
+              onChange: (event) => setNote(event.target.value),
+            }),
+          error === null ? null : h('p', { className: 'lv-err' }, error),
+          h('div', { className: 'lv-modal-foot' },
+            h('p', null, '也可以直接在对话里回复'),
+            h('div', { className: 'lv-acts' },
+              h('button', { type: 'button', className: 'lv-btn', disabled: busy || selected.length === 0, onClick: submit }, '不知道'),
+              h('button', {
+                type: 'button',
+                className: 'lv-btn primary',
+                disabled: busy || selected.length === 0,
+                onClick: submit,
+              }, busy ? '提交中…' : '提交答案')))))
+    }
+
+    /**
+     * pi renders a call as its own line — `quiz <question> [multi-select] (N options)`,
+     * `ask_user_question <question>` then `Options: …` — and the answer under it.
+     * The web Client renders whatever `tool.call.toolview` gives it, so the port
+     * supplies that row itself, keyed by wire tool name.
+     */
+    const quizCall = (args) => {
+      const count = Array.isArray(args?.options) ? args.options.length : 0
+      return {
+        name: 'quiz',
+        question: typeof args?.question === 'string' ? args.question : '',
+        tags: [args?.multiSelect === true ? '[multi-select]' : '', count > 0 ? `(${count} options)` : ''].filter(Boolean),
+      }
+    }
+
+    const askCall = (args) => {
+      const options = Array.isArray(args?.options) ? args.options : []
+      const labels = options.map((option) => String(option?.label ?? ''))
+      return {
+        name: 'ask_user_question',
+        question: typeof args?.question === 'string' ? args.question : '',
+        tags: [args?.multiSelect === true ? '[multi-select]' : ''],
+        options: labels.length > 0 ? [...labels, labels.includes('Other') ? 'Other (custom)' : 'Other'] : [],
+      }
+    }
+
+    const callArgs = (block) => {
+      const raw = block?.argsRaw ?? block?.call?.argsRaw
+      if (typeof raw !== 'string') return {}
+      try { return JSON.parse(raw) } catch { return {} }
+    }
+
+    const resultLines = (block) => {
+      const content = Array.isArray(block?.content) ? block.content : []
+      const text = content.filter((part) => part?.type === 'text').map((part) => String(part.text ?? '')).join('\n')
+      return text.length > 0 ? text.split('\n') : []
+    }
+
+    const ToolRow = ({ head, lines, failed }) =>
+      h('div', { className: 'lv-tool' },
+        h('div', { className: 'lv-tool-head' },
+          h('span', { className: 'lv-tool-name' }, head.name),
+          head.question.length > 0 ? h('span', { className: 'lv-tool-q' }, head.question) : null,
+          head.tags.map((tag) => h('span', { key: tag, className: 'lv-tool-tag' }, tag)),
+          lines.length === 0 && !failed ? h('span', { className: 'lv-tool-tag' }, '…') : null),
+        head.options && head.options.length > 0
+          ? h('div', { className: 'lv-tool-opts' }, `Options: ${head.options.join(', ')}`)
+          : null,
+        lines.length > 0
+          ? h('div', { className: `lv-tool-body${failed ? ' failed' : ''}` },
+              lines.map((line, index) => {
+                const mark = line[0]
+                return h('div', {
+                  key: index,
+                  className: mark === '✓' ? 'lv-tool-line yes' : mark === '✗' ? 'lv-tool-line no' : undefined,
+                }, line.length === 0 ? '\u00a0' : line)
+              }))
+          : null)
+
+    const QuizCallView = (props) => h(ToolRow, {
+      head: quizCall(props.phase === 'preparing' ? {} : callArgs(props.block)),
+      lines: props.phase === 'result' ? resultLines(props.block) : [],
+      failed: props.phase === 'result' && props.block?.isError === true,
+    })
+
+    const AskCallView = (props) => h(ToolRow, {
+      head: askCall(props.phase === 'preparing' ? {} : callArgs(props.block)),
+      lines: props.phase === 'result' ? resultLines(props.block) : [],
+      failed: props.phase === 'result' && props.block?.isError === true,
+    })
 
     return {
       inject: ['slots'],
       apply(ctx) {
-        ctx.slots.inject('conversation.view', () => ctx.slots.register({
+        const view = {
           name: 'conversation.view',
           id: 'learn',
           order: 20,
           label: () => '学习',
           inject: (sessionId) => ({ sessionId }),
-        }, LearnTabView))
+        }
+        let tab = null
+        const showTab = (show) => {
+          try {
+            if (show) {
+              if (tab === null) tab = ctx.slots.register(view, LearnTabView)
+            } else if (tab !== null) {
+              tab()
+              tab = null
+            }
+          } catch {
+            // The probe can land after the plugin was disposed; nothing to do then.
+          }
+        }
+
+        // The transcript belongs to the Client, so the two tools this port adds
+        // get their own row here, keyed by wire tool name.
+        for (const [key, component] of [['quiz', QuizCallView], ['learn_ask', AskCallView]]) {
+          ctx.slots.inject('tool.call.toolview', () => ctx.slots.register({ name: 'tool.call.toolview', key }, component))
+        }
+
+        // The View strip is app-global: a registration here shows on every Session.
+        // So the tab starts absent, and only the probe brings it in once the host
+        // confirms this Session runs 学习模式.
+        ctx.slots.inject('conversation.view', () => () => { tab = null })
+
+        // The modal lives in a Session-scoped dock so it can open while the person
+        // is in the 对话 view — which is where they actually are when a question lands.
+        ctx.slots.inject('conversation.composer.dock', () => ctx.slots.register({
+          name: 'conversation.composer.dock',
+          id: 'learn-question-modal',
+          order: 60,
+          inject: (sessionId) => ({ sessionId }),
+        }, QuestionModal))
+
+        const Probe = ({ sessionId }) => {
+          React.useEffect(() => {
+            let stopped = false
+            let timer = 0
+            const check = async () => {
+              try {
+                const response = await fetch(`/dsh-learn/state?session=${encodeURIComponent(String(sessionId))}`, { cache: 'no-store' })
+                // 404 for any Session that does not run 学习模式.
+                const body = response.ok ? await response.json() : null
+                if (!stopped) showTab(body?.preset === 'learn' || body?.state != null)
+              } catch {
+                // Host unreachable: leave the tab as it is.
+              }
+              if (!stopped) timer = setTimeout(check, 3000)
+            }
+            check()
+            return () => { stopped = true; clearTimeout(timer) }
+          }, [sessionId])
+          return null
+        }
+
+        ctx.slots.inject('conversation.session.header.utilities', () => ctx.slots.register({
+          name: 'conversation.session.header.utilities',
+          id: 'learn-preset-probe',
+          order: 999,
+          inject: (sessionId) => ({ sessionId }),
+        }, Probe))
       },
     }
   },

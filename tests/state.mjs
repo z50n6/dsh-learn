@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 
-import { addFigure, addQuiz, ensureState, figureOf, focusNode, setRoadmap } from '../lib/state.js'
+import { knownPreset, rememberPreset, addFigure, addQuiz, ensureState, figureOf, focusNode, setRoadmap } from '../lib/state.js'
 
 const id = 'test-session'
 
@@ -61,5 +61,11 @@ assert.equal(figure.id, 'f1')
 assert.equal(figureOf(id, 'f1').caption, '窗口 vs 在途')
 assert.equal(figureOf(id, 'nope'), null, 'unknown figure ids resolve to null')
 assert.equal(figureOf('other-session', 'f1'), null, 'figures do not leak across sessions')
+
+assert.equal(knownPreset(id), null, 'an unseen session has no preset')
+rememberPreset(id, 'learn')
+assert.equal(knownPreset(id), 'learn', 'the preset recorded from the Session header reads back')
+rememberPreset(id, '')
+assert.equal(knownPreset(id), 'learn', 'an empty header does not erase what was known')
 
 console.log('state checks passed')

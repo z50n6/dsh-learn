@@ -34,9 +34,9 @@
 |---|---|---|
 | `skills/teach/SKILL.md` | `teach` 技能（原路径搬迁） | 与上游逐字节一致 |
 | `skills/visualize/SKILL.md` | `visualize` 技能 | 与上游逐字节一致 |
-| `agents/mermaid-maker.md` | 预设 `learn-mermaid` 的 persona | 正文逐字写入 `cordis.patch.yml` |
-| `agents/svg-maker.md` | 预设 `learn-svg` 的 persona | 正文逐字 |
-| `agents/researcher.md` | 预设 `learn-research` 的 persona | 正文逐字 |
+| `agents/mermaid-maker.md` | `subagent({agent: "mermaid-maker"})` 的人设 | 文件逐字放在 `agents/`，运行时去掉 pi 的 frontmatter 作为任务开头 |
+| `agents/svg-maker.md` | `subagent({agent: "svg-maker"})` 的人设 | 同上 |
+| `agents/researcher.md` | `subagent({agent: "researcher"})` 的人设 | 同上 |
 | `extensions/quiz.ts` | `quiz` 工具 | 洗牌、"I don't know"、判分与回给模型的结果文案照抄 |
 | `extensions/ask-user-question.ts` | DSH 自带的 `ask_user_question` | 不重造，直接挂平台的 `tool-ask-user` |
 | `extensions/md-log.ts` | `/learn-log` · `/learn-unlog` | 同一种 Obsidian callout 块格式 |
@@ -45,11 +45,13 @@
 
 只有一处新增文本：学习模式预设的三行 glue（进入学习模式、什么时候加载 `teach` / `visualize`）。DSH 不自动加载技能，这是操作指令，不承担教学法。
 
+**逐字是可验证的**：`npm run check:verbatim` 按 [`verbatim.json`](verbatim.json) 里的 sha256 核对 `skills/**` 与 `agents/**`，改一个字就红。
+
 ---
 
 ## 安装
 
-插件是一个标准 DSH bundle（`package.json` 里的 `dsh.bundle.patch` 指向 `cordis.patch.yml`），安装即把四个预设推进 profile 的 composition。
+插件是一个标准 DSH bundle（`package.json` 里的 `dsh.bundle.patch` 指向 `cordis.patch.yml`），安装即把**一个**预设（学习模式）推进 profile 的 composition。
 
 **方式一：桌面端的插件管理**
 
@@ -78,18 +80,13 @@ profile 的 `package.json`（Windows 在 `%USERPROFILE%\.dsh\profiles\<profile>\
 
 ---
 
-## 四个预设
+## 一个预设
 
 | 预设 | id | 用途 |
 |---|---|---|
-| **学习模式** | `learn` | 你要用的那个。提问即开始学：探底 → 计划 → 逐节点教 |
-| 图（结构） | `learn-mermaid` | 依赖图、流程、时序、状态机、树 |
-| 图（几何） | `learn-svg` | 坐标、数轴、向量、函数图像 |
-| 查证 | `learn-research` | 对没把握的事实派它去查，回来给 `Summary / Findings / Sources / Gaps` 四段 |
+| 学习模式 | `learn` | 选它开始教学：`teach` / `visualize` 技能 + `quiz` / `subagent` 工具 + 会话顶部「学习」标签页 |
 
-后三个是**子代理预设**，不该直接选来聊天；教师在需要时用 `subagent` 派它们。
-
----
+**只有这一个**。三个子代理（researcher / mermaid-maker / svg-maker）不再各占一个预设：DSH 的预设名单没有隐藏位，每个注册的预设都会出现在选择器里，所以子代理改为**继承学习模式预设**，`subagent` 工具把 `agents/<name>.md` 的正文原样放到任务前面再派单。能力不减——人设、工具（画图的 `write_*` / `edit_*` / `render_*`）、`RESULT:` 交回格式都和上游一样，只是选择器里干净了。
 
 ## 怎么用
 
@@ -101,15 +98,32 @@ profile 的 `package.json`（Windows 在 `%USERPROFILE%\.dsh\profiles\<profile>\
 
 数学一律 LaTeX（`$f(x)$`、`$$…$$`），因为最终是给 Obsidian 读的。
 
+### 只在「学习模式」里存在
+
+这个插件的每一部分都绑在预设上，**别的预设、没选学习模式的会话里一概不出现**：
+
+| 东西 | 为什么不会漏出去 |
+|---|---|
+| `quiz` / `subagent` 工具、`/learn-log` 命令、两个技能 | 由 `cordis.patch.yml` 里 `dsh-learn/teach` 那一行注册；那一行只挂在学习模式预设里，预设不活跃时它根本不执行 |
+| 画图工具 `write_mermaid` / `render_svg` … | 同上，`dsh-learn/visual-tools` 行 |
+| 会话顶部的「学习」标签页 | 标签条是应用级的，所以插件**默认不挂**；会话标题栏里一个不渲染的探针每秒查一次宿主，只有这个会话确实跑学习模式（或已有学习数据）时才把 tab 挂上去，换会话就撤下 |
+| 两条 HTTP 路由 | 全局注册（浏览器要 URL 才拿得到数据），但每次请求都核对会话的预设，非学习模式一律 `404 {"error":"this session does not run 学习模式"}` |
+
+验证脚本：`tests/routes.mjs` 覆盖上面最后一行——非学习模式会话、未开始的会话、以及「状态被别处写脏」的会话，全部拒绝。
+
 ---
 
 ## 「学习」标签页
 
+**只在「学习模式」的会话里出现**：tab 条本身是应用级的（`conversation.view` 没有 per-session 显隐），所以插件在会话标题栏放了一个不渲染任何东西的探针，读 `/dsh-learn/state` 拿到这个会话的预设，只有 `preset === "learn"`（或已经有学习数据）时才把 tab 挂上；换个普通会话聊天，它就不在。
+
 会话顶部（对话 / 轨迹旁边）多一个 **学习** tab，把这一课摊开，不用往回滚聊天：
 
-- **依赖图** —— 教师在计划阶段给出的那张 mermaid 依赖图。插件从对话里读出来，按依赖分列重画。卡片四态：**已通过**（quiz 答对过）、**在讲**、**要再讲**（答错或"不知道"）、未讲。顶部是目标、阶段（探边界 → 定计划 → 教学 → 已收口）与进度。
-- **图** —— 这一课的每张图（缩略图 + brief 摘要）。
+- **依赖路径** —— 教师在计划阶段给出的那张 mermaid 依赖图。插件从对话里读出来，按依赖排成一条竖向路径：走过的节点是实心节点（**已通过** / **在讲** / **要再讲**），没讲的压成虚线一行，边上的标签就是教师写的「为什么下一步是这个」。顶部是目标、阶段（探边界 → 定计划 → 教学 → 已收口）与进度。
+- **图** —— 这一课的每张图（232×130 缩略图 + 摘要 + `SVG` / `Mermaid` 角标）。
 - **问答记录** —— 每道 quiz 的结果（✓ / ✗ / ?）与当时的作答。
+
+**答题用弹窗，不用往回翻。** 教师出题时，问题除了进对话流，还会出现在一个覆盖在输入框上方的弹窗里（`conversation.composer.dock`）：选项按钮、可选的「写一句自己的说法」、提交。弹窗和工具卡回答的是**同一次调用**——哪边先答，另一边就关闭，不会出现两份答案。没选项的开放式提问（`learn_ask`）用同一个弹窗。
 
 **数据是推导出来的，不是让模型另写一份。** 这样标签页永远不会和对话打架：
 
@@ -120,7 +134,7 @@ profile 的 `package.json`（Windows 在 `%USERPROFILE%\.dsh\profiles\<profile>\
 | `quiz` 工具的作答结果 | 按图的拓扑序推进：答对 → 该节点「已通过」并前移；答错/不知道 → 「要再讲」，不前进；还没有图时（探底阶段）不推进 |
 | 会话第一条 user 消息 | 作为目标显示（不臆造） |
 
-宿主侧两条路由：`GET /dsh-learn/state?session=<id>`、`GET /dsh-learn/figure/<session>/<id>`；客户端两秒轮询一次。状态只存在内存里（进程重启即清），不落盘、不共享。
+宿主侧四条路由：`GET /dsh-learn/state?session=<id>`、`GET /dsh-learn/figure/<session>/<id>`、`GET /dsh-learn/pending?session=<id>`（还有哪道题等着答）、`POST /dsh-learn/answer`（`{session, callId, selected, custom?}`）；客户端两秒轮询一次。状态只存在内存里（进程重启即清），不落盘、不共享。
 
 ---
 
@@ -128,13 +142,27 @@ profile 的 `package.json`（Windows 在 `%USERPROFILE%\.dsh\profiles\<profile>\
 
 | 工具 | 谁用 | 干什么 |
 |---|---|---|
-| `quiz` | 教师 | 评分选择题。作答前不外泄答案；结果回「对 / 错 / 不知道」+ 备注 + 解释 |
+| `quiz` | 教师 | 评分选择题。作答前不外泄答案；结果回「对 / 错 / 不知道」+ 备注 + 解释；题目同时在弹窗里出现 |
+| `learn_ask` | 教师 | 没有对错的提问（目标、分叉、想深挖哪块）。选项可选，留空就是要自由回答 |
 | `subagent` | 教师 | `agent` ∈ {`researcher`, `mermaid-maker`, `svg-maker`} + `task` 简报。回子代理的最终输出 |
 | `ask_user_question` | 教师 | 平台自带。没有对错的问题（方向、偏好、要不要开讲）走它 |
 | `write_mermaid` `edit_mermaid` `render_mermaid` | mermaid-maker | 写源 → 渲 PNG **看一眼** → 改 → `save_as` 发布到 `<cwd>/viz/` |
 | `write_svg` `edit_svg` `render_svg` | svg-maker | 同上，手绘几何 |
 
 `render_*` 不传 `save_as` 只回预览图（子代理用来自查）；传了才落到 `viz/viz-<slug>-<时间戳>.png`。
+
+### 渲染层（pi 的 `renderCall` / `renderResult`）
+
+pi 是 TUI，它的渲染层就是两个函数：调用行怎么画、结果怎么画。搬到网页端要拆成两半：
+
+| pi | 这里 | 说明 |
+|---|---|---|
+| `renderResult`（quiz） | `answerCard()` → 工具结果正文 | 逐项 `✓` / `✗`，未选留两空格；`I don't know` 只标正确项、不出 `✗`；空行后 `Correct!` / `Incorrect` / `I don't know`，再 `Note:` 与解释。**逐字一致** |
+| `renderResult`（ask） | `askCard()` → 工具结果正文 | `✓ 2. move on` / `✓ Other: …` / `✓ (empty response)` |
+| `renderCall` | 客户端 `tool.call.toolview` 行 | `quiz <问题> [multi-select] (N options)`；`ask_user_question <问题>` + `Options: a, b, Other` |
+| 中止 / 无 UI | 工具结果的 `cancelled` / `unavailable` | `User cancelled the quiz`、`quiz requires interactive mode UI` —— pi 把这两种当状态，不是工具失败，这里同样不抛错 |
+
+网页端**不消费** `presentCall` / `presentResult`（`@deepseek-ai/dsh-tools` 的 README 明说只给 host-local 消费者），所以调用行必须在客户端注册：`client.js` 为 `quiz` 与 `learn_ask` 各注册一行，按 wire tool name 命中。这两行是自绘的（没有 DSH 内建行的展开/耗时/图标），因为内建 `ToolRow` 不对插件导出。
 
 另外，教师的常规工具（bash / pwsh / fs / web / skill / todo / compaction）都按预设挂齐了——**DSH 的预设 `plugins` 是完整清单、不继承**，缺一个就会在会话里少一个工具。
 
@@ -149,11 +177,14 @@ profile 的 `package.json`（Windows 在 `%USERPROFILE%\.dsh\profiles\<profile>\
 
 ```
 dsh-learn/
-├── cordis.patch.yml      # 一条 insert：宿主行 + 四个预设（生成自上游 agents 原文）
+├── cordis.patch.yml      # 一条 insert：宿主行 + 一个预设
+├── agents/               # 上游三个人设文件，逐字节相同（verbatim.json 核）
+├── verbatim.json         # 上述文件的 sha256
 ├── client.js             # 学习标签页（浏览器端，单文件，无第三方依赖）
 ├── lib/
 │   ├── index.js          # 宿主行：两条 HTTP 路由
-│   ├── teach.js          # quiz / subagent / 技能注册 / 镜像 / tab 状态推导
+│   ├── teach.js          # quiz / learn_ask / subagent / 技能注册 / 镜像 / tab 状态推导
+│   ├── pending.js        # 还在等答案的题目（弹窗与工具卡共用一次调用）
 │   ├── graph.js          # mermaid 依赖图解析（纯函数）
 │   ├── state.js          # 每会话状态（内存）
 │   ├── mdlog.js          # Obsidian callout 格式化
@@ -185,23 +216,31 @@ dsh-learn/
 npm test
 ```
 
-纯 `node:assert`，无测试框架，五组：
+纯 `node:assert`，无测试框架，十一组：
 
 | 组 | 覆盖 |
 |---|---|
 | `tests/run.mjs` | quiz 选项校验、洗牌、四种判分、结果文案、Obsidian callout 形状、技能原文特征 |
 | `tests/graph.mjs` | mermaid 解析（标签/箭头/HTML 换行/子图跳过）、拓扑序、图注、图片引用 |
-| `tests/harness.mjs` | 工具接线（`subagent` 派到哪个预设）、tab 状态推导（图/图注/答对推进/重说一遍不重置/目标取自用户消息） |
+| `tests/harness.mjs` | 工具接线（`subagent` 继承本预设、人设正文在任务前、frontmatter 已剥）、tab 状态推导（图/图注/答对推进/重说一遍不重置/目标取自用户消息） |
 | `tests/mirror.mjs` | 镜像块与串行写盘 |
-| `tests/state.mjs` | 会话状态（悬空边剪除、单 `now`、答题不改正在讲的节点） |
+| `tests/state.mjs` | 会话状态（悬空边剪除、单 `now`、答题不改正在讲的节点、预设登记） |
+| `tests/pending.mjs` | 待答题目：按会话列出、答一次即消解、第二份答案被拒且不落到服务 |
+| `tests/routes.mjs` | 四条路由的闸门（非学习会话 404、缺参 400、错方法 405）与图的字节流 |
+| `tests/tab.mjs` | 从对话到浏览器：用户消息 → 目标，mermaid → 节点/边，图引用 → 画廊，quiz → 问答记录，并核对路由吐出的形状 |
+| `tests/inject.mjs` | 每个 `apply` 模块读的 `ctx.<prop>` 都在它的 `inject` 里声明（Cordis 的服务属性不加 inject 会抛） |
+| `tests/visual.mjs` | 两个画图 kind 各自保留草稿、编辑的三种报错、`magick` / `mmdc` 真渲染并回 image 块 |
+| `tests/verbatim.mjs` | 五个原文文件按 `verbatim.json` 的 sha256 核对（`npm run check:verbatim`） |
 
 ---
 
 ## 已知限制
 
-- **不做历史回填**：`/learn-log` 从链接那一刻开始记。pi 的 `sessionManager` entry 链在 DSH 没有等价物。
+- **回填取决于宿主**：`/learn-log` 会试着把已有对话一次写进去，读的是 `sessions` 服务上的 entry 列表；读不到就只从链接那一刻开始记（不报错）。
+- **链接不跨进程**：链接状态存在内存里（按会话 id）。pi 会把它写进 session entry，DSH 没有等价的插件可写通道，重启后要重新 `/learn-log`。
 - **标签页状态在内存**：DSH 没有给插件「每会话持久化」的公开接口，进程重启后标签页是空的（对话史还在，重说一次图就回来了）。
 - **子代理工具名与平台同名**：`subagent` 沿用上游技能里的名字。学习模式预设没有挂平台的 delegation 组，所以不冲突；若将来同时挂，会撞名。
+- **子代理不再有独立预设**：它们继承学习模式，人设由 `subagent` 送进去。代价是子代理的工具集由本预设决定（画图工具必须挂在预设里），收益是选择器只剩一项。
 - **只服务可渲染的内容**：依赖图从 mermaid 源码重画（不是截图），所以图里的样式指令（`classDef` / `style`）会被忽略。
 
 ---

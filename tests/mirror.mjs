@@ -36,7 +36,16 @@ await fire(
   listeners,
   'tools/post-execute',
   { name: 'quiz', agent, arguments: quizArgs },
-  { value: { selectedLabels: ['packets'], correct: true, correctLabels: ['packets'], note: 'the model said so', explanation: 'Everything rides on packets.' } },
+  {
+    value: {
+      options: [{ position: 1, label: 'packets' }, { position: 2, label: 'cables' }],
+      answers: [{ position: 1, label: 'packets' }],
+      correctPositions: [1],
+      correct: true,
+      note: 'the model said so',
+      explanation: 'Everything rides on packets.',
+    },
+  },
   async () => ({ action: 'accept' }),
 )
 
@@ -54,10 +63,10 @@ await waitFor(() => readFileSync(file, 'utf8').includes('Quiz — correct ✓'),
 const markdown = readFileSync(file, 'utf8')
 
 assert.equal(markdown.match(/> \[!quote\] YOU/g)?.length, 1, 'the replayed user message must appear once')
-assert.match(markdown, /> \[!quote\] YOU\n> teach me how packets work/)
-assert.match(markdown, /> \[!abstract\] PI\n> A packet is the unit of transmission\./)
-assert.match(markdown, /> \[!question\] Quiz — What is reliability built from\?/)
-assert.match(markdown, /> \[!success\] Quiz — correct ✓/)
+assert.match(markdown, /> \[!quote\] YOU\n\nteach me how packets work/)
+assert.match(markdown, /> \[!abstract\] PI\n\nA packet is the unit of transmission\./)
+assert.match(markdown, /> \[!question\] Quiz\n> What is reliability built from\?\n>\n> 1\. packets\n> 2\. cables/)
+assert.match(markdown, /> \[!success\] Quiz — correct ✓\n> Your answer: 1\. packets\n> Correct answer: 1/)
 
 // The question block must not leak the answer: everything the reader learns
 // about correctness comes after the answer heading.

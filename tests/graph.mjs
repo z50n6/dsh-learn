@@ -15,7 +15,7 @@ import { captionOf, figuresIn, graphIn, parseGraph, topoOrder } from '../lib/gra
   assert.deepEqual(graph.nodes.map((node) => node.title), ['ACKs', 'Window', 'Congestion', 'Pacing'])
   assert.deepEqual(graph.edges, [
     { from: 'a', to: 'b' },
-    { from: 'b', to: 'c' },
+    { from: 'b', to: 'c', label: 'why' },
     { from: 'c', to: 'd' },
   ])
 }

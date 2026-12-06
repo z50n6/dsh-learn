@@ -1,0 +1,17 @@
+{
+  "screens": {
+    "learn-view.html": {
+      "original": {
+        "kind": "dshplugin",
+        "size": "1280x800"
+      }
+    },
+    "learn-map.html": {
+      "original": {
+        "kind": "dshplugin",
+        "size": "1280x800"
+      }
+    }
+  },
+  "format": "dsh-design-studio/page-settings@1"
+}

@@ -1,0 +1,11 @@
+{
+  "_upstream": "https://github.com/amosblomqvist/learn",
+  "_note": "sha256 of learn-main as shipped here; any edit breaks `npm run check:verbatim`.",
+  "files": {
+    "skills/teach/SKILL.md": "180d78f5bd65e2f251dab60c716ac5874727595a28377e58590c1aac526ada80",
+    "skills/visualize/SKILL.md": "56cd3eabc9d4a2ff44d9251a11d1b18a4179f28bc13a0ca8cd5d484785241855",
+    "agents/mermaid-maker.md": "75581c2d49ff8177c1bf891bf2dcfde0d8b359ead38171b356cf87a42c3e4e9b",
+    "agents/researcher.md": "37b59661e5ef7df20632576da0f105c66ab91f107bbca4cfb7676a36886a32cb",
+    "agents/svg-maker.md": "78fb459098866bb11c68081fbdc3ac8902b47abe97923a491f4191098d50f021"
+  }
+}

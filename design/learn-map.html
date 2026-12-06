@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="zh-CN" data-state="default">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1280">
+<meta name="dsh-design" content="dshplugin 1280x800">
+<meta name="dsh-states" content="default:教学进行中, empty:还没开始, modal:答题弹窗">
+<title>学习 · 学习模式</title>
+<link rel="stylesheet" href="dsh-shell.css">
+<style>
+  [data-slot="main"] {
+    --lv-dim: #5f636b;
+    --lv-ok: #17603c;      --lv-ok-bg: #e7f2ec;
+    --lv-weak: #8a4b00;    --lv-weak-bg: #fdf1df;
+    --lv-line: color-mix(in oklab, var(--dsh-fg) 12%, transparent);
+    background: var(--dsh-bg); color: var(--dsh-fg); font: 400 13px/1.55 var(--dsh-font);
+  }
+  [data-slot="main"] * { box-sizing: border-box; }
+  [data-slot="main"] .lv { height: 100%; padding: 20px 26px 22px; display: flex; flex-direction: column; gap: 16px; }
+
+  /* ---------- 顶栏 ---------- */
+  [data-slot="main"] .lv-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 28px; }
+  [data-slot="main"] .lv-kicker { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: 12px; letter-spacing: .06em; color: var(--lv-dim); }
+  [data-slot="main"] .lv-phase { padding: 2px 8px; border-radius: 999px; background: color-mix(in oklab, var(--dsh-accent) 13%, transparent); color: #2a55bd; font-size: 12px; font-weight: 550; letter-spacing: 0; }
+  [data-slot="main"] h1 { margin: 0 0 5px; font-size: 20px; font-weight: 650; line-height: 1.3; letter-spacing: -.01em; }
+  [data-slot="main"] .lv-sub { margin: 0; font-size: 13px; color: var(--lv-dim); }
+  [data-slot="main"] .lv-sub b { color: var(--dsh-fg); font-weight: 550; }
+  [data-slot="main"] .lv-meter { flex: none; width: 188px; text-align: right; }
+  [data-slot="main"] .lv-meter-num { font-size: 12px; color: var(--lv-dim); font-variant-numeric: tabular-nums; }
+  [data-slot="main"] .lv-meter-num b { font-size: 22px; font-weight: 600; color: var(--dsh-fg); }
+  [data-slot="main"] .lv-bar { margin: 6px 0 5px; height: 4px; border-radius: 999px; background: var(--dsh-hover); overflow: hidden; }
+  [data-slot="main"] .lv-bar i { display: block; height: 100%; background: #1f7a4d; border-radius: 999px; }
+  [data-slot="main"] .lv-hint { margin: 0; font-size: 12px; line-height: 1.4; color: var(--lv-dim); }
+
+  /* ---------- 主体 ---------- */
+  [data-slot="main"] .lv-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 336px; gap: 22px; }
+
+  /* 左：竖向路径 */
+  [data-slot="main"] .lv-path { min-height: 0; overflow: auto; padding: 2px 4px 4px 2px; }
+  [data-slot="main"] .lv-up { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; font-size: 12px; color: var(--lv-dim); }
+  [data-slot="main"] .lv-up i { width: 9px; height: 9px; border-radius: 50%; background: var(--dsh-line); }
+
+  [data-slot="main"] .lv-step { display: grid; grid-template-columns: 22px minmax(0, 1fr); column-gap: 12px; }
+  [data-slot="main"] .lv-gut { position: relative; }
+  [data-slot="main"] .lv-gut::before { content: ""; position: absolute; left: 10px; top: 0; bottom: 0; width: 1px; background: var(--lv-line); }
+  [data-slot="main"] .lv-step:first-of-type .lv-gut::before { top: 14px; }
+  [data-slot="main"] .lv-step:last-of-type .lv-gut::before { bottom: calc(100% - 16px); }
+  [data-slot="main"] .lv-gut i { position: absolute; left: 5px; top: 10px; width: 11px; height: 11px; border-radius: 50%; background: var(--dsh-bg); border: 2px solid var(--lv-line); }
+  [data-slot="main"] .lv-step[data-st="passed"] .lv-gut i { background: var(--lv-ok); border-color: var(--lv-ok); }
+  [data-slot="main"] .lv-step[data-st="now"] .lv-gut i { background: var(--dsh-accent); border-color: var(--dsh-accent); box-shadow: 0 0 0 3px color-mix(in oklab, var(--dsh-accent) 22%, transparent); }
+  [data-slot="main"] .lv-step[data-st="weak"] .lv-gut i { background: var(--lv-weak); border-color: var(--lv-weak); }
+
+  [data-slot="main"] .lv-pill { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid var(--dsh-line); border-radius: 11px; background: var(--dsh-card); }
+  [data-slot="main"] .lv-step[data-st="now"] .lv-pill { border-color: color-mix(in oklab, var(--dsh-accent) 55%, transparent); background: color-mix(in oklab, var(--dsh-accent) 7%, var(--dsh-card)); }
+  [data-slot="main"] .lv-step[data-st="passed"] .lv-pill { background: var(--lv-ok-bg); border-color: #c7e0d2; }
+  [data-slot="main"] .lv-step[data-st="weak"] .lv-pill { background: var(--lv-weak-bg); border-color: #eedcbe; }
+  [data-slot="main"] .lv-pill h3 { margin: 0 0 2px; font-size: 13px; font-weight: 550; line-height: 1.4; }
+  [data-slot="main"] .lv-pill p { margin: 0; font-size: 12px; line-height: 1.45; color: var(--lv-dim); }
+  [data-slot="main"] .lv-tag { flex: none; margin-left: auto; font-size: 12px; color: var(--lv-dim); white-space: nowrap; }
+  [data-slot="main"] .lv-step[data-st="now"] .lv-tag { color: #2a55bd; font-weight: 550; }
+  [data-slot="main"] .lv-step[data-st="weak"] .lv-tag { color: var(--lv-weak); }
+
+  [data-slot="main"] .lv-why { display: flex; align-items: center; gap: 8px; margin: 6px 0 6px 34px; font-size: 12px; color: var(--lv-dim); }
+  [data-slot="main"] .lv-why::before { content: "↳"; color: color-mix(in oklab, var(--dsh-fg) 35%, transparent); }
+
+  [data-slot="main"] .lv-ghost { display: flex; align-items: center; gap: 10px; margin: 0 0 2px; padding: 8px 12px; border: 1px dashed var(--dsh-line); border-radius: 11px; font-size: 13px; color: #4a4f57; }
+  [data-slot="main"] .lv-ghost span { font-size: 12px; color: var(--lv-dim); margin-left: auto; }
+
+  [data-slot="main"] .lv-legend { display: flex; gap: 18px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--lv-line); font-size: 12px; color: var(--lv-dim); }
+  [data-slot="main"] .lv-legend span { display: flex; align-items: center; gap: 6px; }
+  [data-slot="main"] .lv-legend i { width: 8px; height: 8px; border-radius: 50%; background: var(--dsh-line); }
+  [data-slot="main"] .lv-legend i[data-k="ok"] { background: var(--lv-ok); }
+  [data-slot="main"] .lv-legend i[data-k="now"] { background: var(--dsh-accent); }
+  [data-slot="main"] .lv-legend i[data-k="weak"] { background: var(--lv-weak); }
+
+  /* 右栏 */
+  [data-slot="main"] .lv-rail { min-height: 0; display: flex; flex-direction: column; gap: 16px; overflow: auto; }
+  [data-slot="main"] .lv-block h2 { display: flex; align-items: baseline; gap: 8px; margin: 0 0 9px; font-size: 13px; font-weight: 600; }
+  [data-slot="main"] .lv-count { font-size: 12px; font-weight: 400; color: var(--lv-dim); }
+  [data-slot="main"] .lv-figs { display: flex; flex-direction: column; gap: 8px; }
+  [data-slot="main"] figure.lv-fig { position: relative; margin: 0; }
+  [data-slot="main"] figure.lv-fig .lv-thumb { width: 100%; height: 104px; border: 1px solid var(--dsh-line); border-radius: 10px; overflow: hidden; background: #fff; }
+  [data-slot="main"] figure.lv-fig svg { display: block; width: 100%; height: 100%; }
+  [data-slot="main"] figure.lv-fig figcaption { display: flex; justify-content: space-between; gap: 8px; margin-top: 5px; font-size: 12px; color: #4a4f57; }
+  [data-slot="main"] figure.lv-fig .lv-kind { flex: none; color: var(--lv-dim); }
+  [data-slot="main"] .lv-quiz { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 9px; }
+  [data-slot="main"] .lv-quiz li { display: flex; gap: 9px; min-width: 0; }
+  [data-slot="main"] .lv-quiz .lv-q { min-width: 0; font-size: 13px; line-height: 1.4; overflow: hidden; }
+  [data-slot="main"] .lv-quiz .lv-q em { display: block; margin-top: 2px; font-size: 12px; font-style: normal; color: var(--lv-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  [data-slot="main"] .lv-mark { flex: none; width: 19px; height: 19px; margin-top: 1px; display: grid; place-items: center; border-radius: 50%; font-size: 12px; font-weight: 700; background: var(--dsh-hover); color: var(--lv-dim); }
+  [data-slot="main"] .lv-mark[data-k="ok"] { background: var(--lv-ok-bg); color: var(--lv-ok); }
+  [data-slot="main"] .lv-mark[data-k="no"] { background: #f9e5e3; color: #a32a1e; }
+  [data-slot="main"] .lv-rail .lv-pad { padding: 12px; border: 1px dashed var(--dsh-line); border-radius: 10px; font-size: 12px; color: var(--lv-dim); }
+
+  /* 空态 */
+  [data-slot="main"] .lv-empty { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 336px; gap: 22px; }
+  [data-slot="main"] .lv-empty-card { border: 1px dashed var(--dsh-line); border-radius: 14px; padding: 30px 30px 26px; display: flex; flex-direction: column; justify-content: center; gap: 10px; }
+  [data-slot="main"] .lv-empty-card h2 { margin: 0; font-size: 16px; font-weight: 600; }
+  [data-slot="main"] .lv-empty-card p { margin: 0; max-width: 42em; font-size: 13px; color: var(--lv-dim); }
+  [data-slot="main"] .lv-empty-card ol { margin: 8px 0 0; padding-left: 20px; font-size: 13px; color: #4a4f57; display: flex; flex-direction: column; gap: 4px; }
+
+  /* 答题弹窗 */
+  [data-slot="main"] .lv-layer { position: fixed; inset: 0; display: none; place-items: center; background: rgba(12,14,18,.44); z-index: 40; }
+  [data-slot="main"] .lv-modal { width: 560px; max-width: calc(100vw - 48px); padding: 22px 24px 18px; border-radius: 16px; background: var(--dsh-card); border: 1px solid var(--dsh-line); box-shadow: 0 24px 60px rgba(0,0,0,.28); }
+  [data-slot="main"] .lv-modal-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; font-size: 12px; color: var(--lv-dim); }
+  [data-slot="main"] .lv-dots { display: flex; gap: 4px; }
+  [data-slot="main"] .lv-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--dsh-hover); }
+  [data-slot="main"] .lv-dots i[data-on="1"] { background: var(--dsh-accent); }
+  [data-slot="main"] .lv-modal h2 { margin: 0 0 4px; font-size: 17px; font-weight: 600; line-height: 1.35; }
+  [data-slot="main"] .lv-modal .lv-detail { margin: 0 0 14px; font-size: 13px; color: var(--lv-dim); }
+  [data-slot="main"] .lv-opts { display: flex; flex-direction: column; gap: 9px; margin: 0 0 14px; }
+  [data-slot="main"] .lv-opt { display: flex; align-items: flex-start; gap: 11px; padding: 11px 13px; border: 1px solid var(--dsh-line); border-radius: 11px; background: var(--dsh-bg); font-size: 13px; text-align: left; }
+  [data-slot="main"] .lv-opt b { flex: none; width: 21px; height: 21px; border-radius: 6px; display: grid; place-items: center; background: var(--dsh-hover); font-size: 12px; font-weight: 600; color: #4a4f57; }
+  [data-slot="main"] .lv-opt em { display: block; margin-top: 2px; font-size: 12px; font-style: normal; color: var(--lv-dim); }
+  [data-slot="main"] .lv-opt[data-on="1"] { border-color: var(--dsh-accent); background: color-mix(in oklab, var(--dsh-accent) 7%, var(--dsh-bg)); }
+  [data-slot="main"] .lv-opt[data-on="1"] b { background: #2a55bd; color: #fff; }
+  [data-slot="main"] .lv-modal-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 12px; border-top: 1px solid var(--lv-line); }
+  [data-slot="main"] .lv-modal-foot p { margin: 0; font-size: 12px; color: var(--lv-dim); }
+  [data-slot="main"] .lv-btn { padding: 7px 16px; border-radius: 9px; border: 1px solid var(--dsh-line); background: var(--dsh-bg); font-size: 13px; }
+  [data-slot="main"] .lv-btn.primary { border-color: var(--dsh-btn); background: var(--dsh-btn); color: var(--dsh-btn-fg); font-weight: 550; }
+
+  [data-state="empty"] [data-slot="main"] .lv-head, [data-state="empty"] [data-slot="main"] .lv-body { display: none; }
+  [data-state="default"] [data-slot="main"] .lv-empty, [data-state="modal"] [data-slot="main"] .lv-empty { display: none; }
+  [data-state="modal"] [data-slot="main"] .lv-layer { display: grid; }
+</style>
+</head>
+<body>
+<div class="dsh-app">
+  <main class="dsh-main" data-slot="main">
+    <div class="lv">
+      <div class="lv-head">
+        <div>
+          <p class="lv-kicker">学习模式 · 依赖图 <span class="lv-phase">教学</span></p>
+          <h1>为什么 TCP 会重传？</h1>
+          <p class="lv-sub"><b>6</b> 个无条件真理，<b>2</b> 个已通过 · 正在讲「接收窗口压住在途字节」</p>
+        </div>
+        <div class="lv-meter">
+          <p class="lv-meter-num"><b>2</b> / 6 节点</p>
+          <div class="lv-bar"><i style="width:33%"></i></div>
+          <p class="lv-hint">下一步：讲完后测一次</p>
+        </div>
+      </div>
+
+      <div class="lv-body">
+        <section class="lv-path">
+          <div class="lv-up"><i></i> 从这里开始</div>
+
+          <div class="lv-step" data-st="passed">
+            <div class="lv-gut"><i></i></div>
+            <div class="lv-pill">
+              <div>
+                <h3>发送方的数据叫「在途字节」</h3>
+                <p>发出去还没被确认的部分</p>
+              </div>
+              <span class="lv-tag">已通过</span>
+            </div>
+          </div>
+          <p class="lv-why">因为不确认就不知道对方收没收到</p>
+
+          <div class="lv-step" data-st="passed">
+            <div class="lv-gut"><i></i></div>
+            <div class="lv-pill">
+              <div>
+                <h3>用「在途字节」量未确认数据</h3>
+                <p>窗口就是它的上限</p>
+              </div>
+              <span class="lv-tag">已通过</span>
+            </div>
+          </div>
+          <p class="lv-why">上限由接收方通告，不是发送方自己定</p>
+
+          <div class="lv-step" data-st="now">
+            <div class="lv-gut"><i></i></div>
+            <div class="lv-pill">
+              <div>
+                <h3>接收窗口压住在途字节</h3>
+                <p>超过上限就停下等 ACK</p>
+              </div>
+              <span class="lv-tag">在讲</span>
+            </div>
+          </div>
+          <p class="lv-why">停太久会以为丢包，于是要重传</p>
+
+          <div class="lv-step">
+            <div class="lv-gut"><i></i></div>
+            <p class="lv-ghost">RTO 到期重传最早的一段 <span>待讲</span></p>
+          </div>
+          <p class="lv-why">最慢但最稳的一路</p>
+
+          <div class="lv-step">
+            <div class="lv-gut"><i></i></div>
+            <p class="lv-ghost">3 个重复 ACK → 快速重传 <span>待讲</span></p>
+          </div>
+
+          <div class="lv-legend">
+            <span><i data-k="ok"></i>已通过</span>
+            <span><i data-k="now"></i>在讲</span>
+            <span><i data-k="weak"></i>要再讲</span>
+            <span><i></i>未讲</span>
+          </div>
+        </section>
+
+        <aside class="lv-rail">
+          <section class="lv-block">
+            <h2>图 <span class="lv-count">3 张</span></h2>
+            <div class="lv-figs">
+              <figure class="lv-fig">
+                <div class="lv-thumb">
+                  <svg viewBox="0 0 300 128" aria-hidden="true">
+                    <rect width="300" height="128" fill="#fff"></rect>
+                    <path d="M36 18v92M264 18v92" stroke="#d8dbe0" stroke-width="1.4"></path>
+                    <path d="M36 40h140l22 16H36z" fill="rgba(36,123,191,.16)" stroke="rgba(36,123,191,.65)" stroke-width="1.2"></path>
+                    <path d="M36 92h96" stroke="rgba(180,35,24,.75)" stroke-width="1.6" stroke-dasharray="6 4"></path>
+                    <text x="196" y="52" font-size="11" fill="#5f636b">window</text>
+                    <text x="36" y="112" font-size="11" fill="#a32a1e">RTO</text>
+                  </svg>
+                </div>
+                <figcaption>窗口 vs 在途<span class="lv-kind">SVG</span></figcaption>
+              </figure>
+              <figure class="lv-fig">
+                <div class="lv-thumb">
+                  <svg viewBox="0 0 300 128" aria-hidden="true">
+                    <rect width="300" height="128" fill="#fff"></rect>
+                    <path d="M24 24h252M24 64h252M24 104h252" stroke="#e2e5ea" stroke-width="1"></path>
+                    <path d="M24 24l36 40 36-40 36 40 36-40 36 40 36-40" fill="none" stroke="rgba(36,123,191,.7)" stroke-width="1.8"></path>
+                    <circle cx="204" cy="104" r="5" fill="rgba(180,35,24,.85)"></circle>
+                  </svg>
+                </div>
+                <figcaption>RTO 与重传<span class="lv-kind">Mermaid</span></figcaption>
+              </figure>
+              <figure class="lv-fig">
+                <div class="lv-thumb">
+                  <svg viewBox="0 0 300 128" aria-hidden="true">
+                    <rect width="300" height="128" fill="#fff"></rect>
+                    <path d="M60 104V24M140 104V24M220 104V24" stroke="#d8dbe0" stroke-width="1.4"></path>
+                    <rect x="140" y="46" width="80" height="26" rx="4" fill="rgba(163,95,0,.16)" stroke="rgba(163,95,0,.6)" stroke-width="1.2"></rect>
+                    <text x="228" y="40" font-size="11" fill="#8a4b00">3× dup ACK</text>
+                  </svg>
+                </div>
+                <figcaption>3 个重复 ACK<span class="lv-kind">SVG</span></figcaption>
+              </figure>
+            </div>
+          </section>
+
+          <section class="lv-block">
+            <h2>问答记录 <span class="lv-count">4 道</span></h2>
+            <ul class="lv-quiz">
+              <li><span class="lv-mark" data-k="ok">✓</span><span class="lv-q">发送方的数据叫什么？<em>答对 · 18 分钟前</em></span></li>
+              <li><span class="lv-mark" data-k="ok">✓</span><span class="lv-q">窗口由谁决定？<em>答对 · 12 分钟前</em></span></li>
+              <li><span class="lv-mark" data-k="no">✗</span><span class="lv-q">RTO 和 3 个重复 ACK 是同一件事吗？<em>选了「是」· 正要补讲</em></span></li>
+              <li><span class="lv-mark" data-k="dk">?</span><span class="lv-q">拥塞窗口和接收窗口哪个更小？<em>不知道 · 记忆缺口</em></span></li>
+            </ul>
+          </section>
+        </aside>
+      </div>
+
+      <div class="lv-empty">
+        <div class="lv-empty-card">
+          <h2>这里会长出一张依赖图</h2>
+          <p>还没开始学。在对话里问一个问题，教师会先探你的理解边缘、给出计划，然后把依赖图送到这里——每个节点是一条无条件真理，每条箭头是「我本可以怎么自己发现它」。</p>
+          <ol>
+            <li>先答两三道探底题（不知道也可以）</li>
+            <li>教师给计划：一张 mermaid 依赖图</li>
+            <li>逐节点讲解，每个节点都测一次</li>
+          </ol>
+        </div>
+        <aside class="lv-rail">
+          <section class="lv-block">
+            <h2>图 <span class="lv-count">0 张</span></h2>
+            <p class="lv-pad">讲到说不清的地方，会自动画一张图放在这里。</p>
+          </section>
+          <section class="lv-block">
+            <h2>问答记录 <span class="lv-count">0 道</span></h2>
+            <p class="lv-pad">每次答题都会记在这里：✓ 答对、✗ 答错、? 不知道。</p>
+          </section>
+        </aside>
+      </div>
+
+      <div class="lv-layer">
+        <div class="lv-modal">
+          <div class="lv-modal-top">
+            <span>第 3 题 · 选择</span>
+            <span class="lv-dots"><i data-on="1"></i><i data-on="1"></i><i data-on="1"></i><i></i><i></i></span>
+          </div>
+          <h2>接收窗口变小以后，发送方会怎样？</h2>
+          <p class="lv-detail">选一个最接近的答案；也可以直接说「不知道」。</p>
+          <div class="lv-opts">
+            <div class="lv-opt"><b>A</b><span>继续按原来的速度发<em>窗口只影响接收，不影响发送节奏</em></span></div>
+            <div class="lv-opt" data-on="1"><b>B</b><span>停在途字节不超窗口，等 ACK 再继续<em>在途字节受窗口约束</em></span></div>
+            <div class="lv-opt"><b>C</b><span>立刻重传所有未确认数据<em>把整段都当作丢了</em></span></div>
+          </div>
+          <div class="lv-modal-foot">
+            <p>也可以直接在对话里回复</p>
+            <button class="lv-btn primary">提交答案</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+</body>
+</html>
