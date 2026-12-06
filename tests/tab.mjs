@@ -35,7 +35,16 @@ const ctx = {
   get(name) {
     if (name === 'sessions') {
       return {
-        get: (id) => (id === SESSION ? { header: { agentPreset: 'learn' } } : id === OTHER ? { header: { agentPreset: 'standard' } } : undefined),
+        get: (id) =>
+          id === SESSION
+            ? { header: { agentPreset: 'learn' } }
+            // Switched after creation: the header still says what the session
+            // started as, which is exactly the case that hid the tab.
+            : id === 'switched'
+              ? { header: { agentPreset: 'standard' } }
+              : id === OTHER
+                ? { header: { agentPreset: 'standard' } }
+                : undefined,
       }
     }
     if (name === 'workingDirectory') return { get: () => 'D:/tmp/lesson' }
@@ -57,6 +66,10 @@ applyHost(ctx)
 
 const fire = async (session, message) => {
   for (const handler of ctx._listeners['session/event'] ?? []) await handler(session, { type: 'x', data: { message } })
+}
+
+const fireEvent = async (session, event) => {
+  for (const handler of ctx._listeners['session/event'] ?? []) await handler(session, event)
 }
 
 const session = { id: SESSION, agentPreset: 'learn' }
@@ -122,7 +135,14 @@ assert.equal(state.quizzes[0].question, 'What does the sender wait for?')
 const other = await call(`/dsh-learn/state?session=${OTHER}`)
 assert.equal(other.status, 404)
 
-// 5. A session nobody knows about is refused the same way.
+// 5. A session that switched to 学习模式 after it was created: the header is
+//    stale by design, so the selection event has to win.
+await fireEvent({ id: 'switched' }, { type: 'agent-preset/selected', data: { agentPreset: 'learn' } })
+const switched = await call('/dsh-learn/state?session=switched')
+assert.equal(switched.status, 200, 'a switched session is a learning session')
+assert.equal(switched.json.preset, 'learn')
+
+// 6. A session nobody knows about is refused the same way.
 const unknown = await call('/dsh-learn/state?session=nobody')
 assert.equal(unknown.status, 404)
 
