@@ -43,7 +43,10 @@ window.__ModuleLoader__.load({
       .lv-tool { display: flex; flex-direction: column; gap: 8px; margin: 6px 0; padding: 10px 12px;
         border-radius: 10px; font-size: 13px; background: var(--dsw-alias-bg-layer-2, #f7f8fa);
         border: 1px solid var(--dsw-alias-border-l1, #e6e8ec); }
-      .lv-tool.failed { border-color: var(--dsw-alias-state-error-primary, #c4392f); }
+      .lv-tool.failed { border-color: #c4392f; }
+      .lv-tool.yes { border-left: 3px solid #1f7a4d; }
+      .lv-tool.no { border-left: 3px solid #c4392f; }
+      .lv-tool.idle { border-left: 3px solid #b9bdc4; }
       .lv-tool-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
       .lv-tool-name { padding: 1px 6px; border-radius: 5px; font: 500 11px/1.6 var(--dsw-font-mono, ui-monospace, monospace);
         letter-spacing: .02em; color: var(--dsw-alias-label-secondary, #5f636b);
@@ -51,15 +54,15 @@ window.__ModuleLoader__.load({
       .lv-tool-q { flex: 1 1 240px; min-width: 0; color: var(--dsw-alias-label-primary, #1f2328); font-weight: 550; line-height: 1.5; }
       .lv-tool-tag { font-size: 12px; color: var(--dsw-alias-label-tertiary, #6b7078); }
       .lv-tool-verdict { margin-left: auto; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
-      .lv-tool-verdict.yes { color: #17603c; background: #e7f2ec; }
-      .lv-tool-verdict.no { color: #a02a1e; background: #fdecea; }
-      .lv-tool-verdict.idle { color: var(--dsw-alias-label-secondary, #5f636b); background: var(--dsw-alias-bg-layer-1, #fff); }
+      .lv-tool-verdict.yes { color: #fff; background: #1f7a4d; }
+      .lv-tool-verdict.no { color: #fff; background: #c4392f; }
+      .lv-tool-verdict.idle { color: #fff; background: #8a8f98; }
       .lv-tool-opts { display: flex; flex-direction: column; gap: 3px; }
       .lv-tool-opt { display: flex; gap: 8px; padding: 3px 8px; border-radius: 7px; line-height: 1.55;
         color: var(--dsw-alias-label-tertiary, #6b7078); }
       .lv-tool-opt .no { width: 14px; flex: none; text-align: right; font-variant-numeric: tabular-nums; opacity: .7; }
-      .lv-tool-opt.yes { color: #17603c; background: #e7f2ec; }
-      .lv-tool-opt.no-pick { color: #a02a1e; background: #fdecea; }
+      .lv-tool-opt.yes { color: #14532d; background: #e3f3ea; font-weight: 550; }
+      .lv-tool-opt.no-pick { color: #8f2018; background: #fdeceb; }
       .lv-tool-note { font-size: 12.5px; line-height: 1.6; color: var(--dsw-alias-label-secondary, #5f636b); }
       .lv-tool-more { align-self: flex-start; padding: 0; border: 0; background: none; cursor: pointer;
         font-size: 12px; color: var(--dsw-alias-label-tertiary, #6b7078); text-decoration: underline dotted; }
@@ -207,14 +210,19 @@ window.__ModuleLoader__.load({
       return body
     }
 
+    /** Install once at load: tool rows render outside the tab, so they cannot rely
+     *  on a component's effect to bring the stylesheet in. */
+    function installStyles() {
+      if (document.getElementById('dsh-learn-style') !== null) return
+      const style = document.createElement('style')
+      style.id = 'dsh-learn-style'
+      style.textContent = CSS
+      document.head.appendChild(style)
+    }
+
     function useStyles() {
       React.useEffect(() => {
-        if (document.getElementById('dsh-learn-style') !== null) return undefined
-        const style = document.createElement('style')
-        style.id = 'dsh-learn-style'
-        style.textContent = CSS
-        document.head.appendChild(style)
-        return undefined
+        installStyles()
       }, [])
     }
 
@@ -482,6 +490,10 @@ window.__ModuleLoader__.load({
      */
     const readResult = (lines) => {
       const card = { verdict: '', options: [], explanation: [] }
+      // Legacy hosts print `Selected: 3. x` then `Correct: 3. x`; the verdict
+      // decides whether that pick was right, and the pair must not show twice.
+      const legacy = lines.some((line) => /^Selected:/.test(String(line)))
+      if (legacy) card.verdict = lines.some((line) => /^(Correct!|User answered correctly)/.test(String(line))) ? 'yes' : lines.some((line) => /^(I don't know|User selected)/.test(String(line))) ? 'idle' : 'no'
       let intoExplanation = false
       for (const raw of lines) {
         const line = String(raw)
@@ -492,12 +504,21 @@ window.__ModuleLoader__.load({
         }
         const picked = /^Selected:\s*(\d+)\.\s*(.+)$/.exec(line)
         if (picked !== null) {
-          card.options.push({ position: Number(picked[1]), label: picked[2], mark: '✗' })
+          const position = Number(picked[1])
+          if (card.options.every((option) => option.position !== position)) {
+            card.options.push({ position, label: picked[2], mark: card.verdict === 'yes' ? '✓' : card.verdict === 'idle' ? '' : '✗' })
+          }
           continue
         }
         const answer = /^Correct:\s*(\d+)\.\s*(.+)$/.exec(line)
         if (answer !== null) {
-          card.options.push({ position: Number(answer[1]), label: answer[2], mark: '✓' })
+          const position = Number(answer[1])
+          if (card.options.every((option) => option.position !== position)) {
+            card.options.push({ position, label: answer[2], mark: '✓' })
+          } else {
+            const existing = card.options.find((option) => option.position === position)
+            existing.mark = '✓'
+          }
           continue
         }
         if (/^(Correct!|Incorrect|I don't know|User answered (correctly|incorrectly)\.?$)/.test(line)) {
@@ -521,7 +542,7 @@ window.__ModuleLoader__.load({
       const card = readResult(lines)
       const [open, setOpen] = React.useState(false)
       const explanation = card.explanation.join(' ').trim()
-      return h('div', { className: `lv-tool${failed ? ' failed' : ''}` },
+      return h('div', { className: `lv-tool${failed ? ' failed' : ''}${card.verdict.length > 0 ? ` ${card.verdict}` : ''}` },
         h('div', { className: 'lv-tool-head' },
           h('span', { className: 'lv-tool-name' }, head.name),
           head.question.length > 0 ? h('span', { className: 'lv-tool-q' }, head.question) : null,
@@ -566,6 +587,7 @@ window.__ModuleLoader__.load({
     return {
       inject: ['slots'],
       apply(ctx) {
+        installStyles()
         const view = {
           name: 'conversation.view',
           id: 'learn',
