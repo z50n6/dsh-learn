@@ -1,0 +1,54 @@
+{
+  "name": "dsh-learn",
+  "version": "0.1.0",
+  "description": "DSH 学习模式：teach / visualize 技能、quiz 评分题、Obsidian 镜像、mermaid & svg 可视化子代理",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/z50n6/dsh-learn.git"
+  },
+  "homepage": "https://github.com/z50n6/dsh-learn#readme",
+  "keywords": [
+    "dsh-plugin",
+    "deepseek-harness",
+    "learning",
+    "ai-tutor",
+    "mermaid",
+    "quiz"
+  ],
+  "type": "module",
+  "main": "./lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./teach": "./lib/teach.js",
+    "./visual-tools": "./lib/visual-tools.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json",
+    "./client": "./client.js"
+  },
+  "files": [
+    "lib/**/*.js",
+    "client.js",
+    "skills/**",
+    "cordis.patch.yml",
+    "design/**",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node tests/run.mjs && node tests/graph.mjs && node tests/harness.mjs && node tests/mirror.mjs && node tests/state.mjs"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": [
+        "./cordis.patch.yml"
+      ]
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation"
+      ]
+    }
+  }
+}
