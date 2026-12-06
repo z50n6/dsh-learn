@@ -40,19 +40,30 @@ window.__ModuleLoader__.load({
 
       /* pi draws a tool call as one line — the name, then what the call is about.
          These two rows keep that shape inside the DSH transcript. */
-      .lv-tool { display: flex; flex-direction: column; gap: 5px; margin: 3px 0; font-size: 13px; }
-      .lv-tool-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; }
-      .lv-tool-name { font: 500 12px/1.4 var(--dsw-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
-        color: var(--dsw-alias-label-tertiary); }
-      .lv-tool-q { color: var(--dsw-alias-label-primary); font-weight: 550; }
-      .lv-tool-tag { font-size: 12px; color: var(--dsw-alias-label-tertiary); }
-      .lv-tool-opts { font-size: 12px; line-height: 1.5; color: var(--dsw-alias-label-secondary); }
-      .lv-tool-body { white-space: pre-wrap; padding: 8px 10px; border-radius: 8px; font-size: 12.5px; line-height: 1.75;
-        color: var(--dsw-alias-label-secondary); background: var(--dsw-alias-bg-layer-2);
-        border: 1px solid var(--dsw-alias-border-l1); }
-      .lv-tool-body.failed { border-color: var(--dsw-alias-state-error-primary); }
-      .lv-tool-line.yes { color: var(--dsw-alias-state-success-primary); }
-      .lv-tool-line.no { color: var(--dsw-alias-state-error-primary); }
+      .lv-tool { display: flex; flex-direction: column; gap: 8px; margin: 6px 0; padding: 10px 12px;
+        border-radius: 10px; font-size: 13px; background: var(--dsw-alias-bg-layer-2, #f7f8fa);
+        border: 1px solid var(--dsw-alias-border-l1, #e6e8ec); }
+      .lv-tool.failed { border-color: var(--dsw-alias-state-error-primary, #c4392f); }
+      .lv-tool-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+      .lv-tool-name { padding: 1px 6px; border-radius: 5px; font: 500 11px/1.6 var(--dsw-font-mono, ui-monospace, monospace);
+        letter-spacing: .02em; color: var(--dsw-alias-label-secondary, #5f636b);
+        background: var(--dsw-alias-bg-layer-1, #fff); border: 1px solid var(--dsw-alias-border-l1, #e6e8ec); }
+      .lv-tool-q { flex: 1 1 240px; min-width: 0; color: var(--dsw-alias-label-primary, #1f2328); font-weight: 550; line-height: 1.5; }
+      .lv-tool-tag { font-size: 12px; color: var(--dsw-alias-label-tertiary, #6b7078); }
+      .lv-tool-verdict { margin-left: auto; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+      .lv-tool-verdict.yes { color: #17603c; background: #e7f2ec; }
+      .lv-tool-verdict.no { color: #a02a1e; background: #fdecea; }
+      .lv-tool-verdict.idle { color: var(--dsw-alias-label-secondary, #5f636b); background: var(--dsw-alias-bg-layer-1, #fff); }
+      .lv-tool-opts { display: flex; flex-direction: column; gap: 3px; }
+      .lv-tool-opt { display: flex; gap: 8px; padding: 3px 8px; border-radius: 7px; line-height: 1.55;
+        color: var(--dsw-alias-label-tertiary, #6b7078); }
+      .lv-tool-opt .no { width: 14px; flex: none; text-align: right; font-variant-numeric: tabular-nums; opacity: .7; }
+      .lv-tool-opt.yes { color: #17603c; background: #e7f2ec; }
+      .lv-tool-opt.no-pick { color: #a02a1e; background: #fdecea; }
+      .lv-tool-note { font-size: 12.5px; line-height: 1.6; color: var(--dsw-alias-label-secondary, #5f636b); }
+      .lv-tool-more { align-self: flex-start; padding: 0; border: 0; background: none; cursor: pointer;
+        font-size: 12px; color: var(--dsw-alias-label-tertiary, #6b7078); text-decoration: underline dotted; }
+      .lv-tool-more:hover { color: var(--dsw-alias-label-primary, #1f2328); }
 
       .lv-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 336px; gap: 22px; }
       .lv-path { min-height: 0; overflow: auto; padding: 2px 4px 4px 2px; }
@@ -463,26 +474,82 @@ window.__ModuleLoader__.load({
       return text.length > 0 ? text.split('\n') : []
     }
 
-    const ToolRow = ({ head, lines, failed }) =>
-      h('div', { className: 'lv-tool' },
+    /**
+     * A result line looks like `✓ 4. label` (ours, pi's shape) or — on a host
+     * that predates that renderer — the model-facing `Selected: 3. label` /
+     * `Correct: 4. label` / `Explanation: …`. Both are parsed into the same card
+     * so a stale host never shows a wall of text.
+     */
+    const readResult = (lines) => {
+      const card = { verdict: '', options: [], explanation: [] }
+      let intoExplanation = false
+      for (const raw of lines) {
+        const line = String(raw)
+        const option = /^([✓✗]|  )\s*(\d+)\.\s*(.+)$/.exec(line)
+        if (option !== null) {
+          card.options.push({ position: Number(option[2]), label: option[3], mark: option[1].trim() })
+          continue
+        }
+        const picked = /^Selected:\s*(\d+)\.\s*(.+)$/.exec(line)
+        if (picked !== null) {
+          card.options.push({ position: Number(picked[1]), label: picked[2], mark: '✗' })
+          continue
+        }
+        const answer = /^Correct:\s*(\d+)\.\s*(.+)$/.exec(line)
+        if (answer !== null) {
+          card.options.push({ position: Number(answer[1]), label: answer[2], mark: '✓' })
+          continue
+        }
+        if (/^(Correct!|Incorrect|I don't know|User answered (correctly|incorrectly)\.?$)/.test(line)) {
+          card.verdict = /^(Correct!|User answered correctly)/.test(line) ? 'yes' : /^I don't know/.test(line) ? 'idle' : 'no'
+          continue
+        }
+        if (/^(Note:|Explanation:|User selected)/.test(line)) {
+          intoExplanation = true
+          card.explanation.push(line.replace(/^(Note:|Explanation:)\s*/, ''))
+          continue
+        }
+        if (line.trim().length === 0) { intoExplanation = card.explanation.length > 0; continue }
+        if (intoExplanation) card.explanation.push(line)
+      }
+      return card
+    }
+
+    const VERDICT_TEXT = { yes: '答对', no: '答错', idle: '没作答' }
+
+    const ToolRow = ({ head, lines, failed }) => {
+      const card = readResult(lines)
+      const [open, setOpen] = React.useState(false)
+      const explanation = card.explanation.join(' ').trim()
+      return h('div', { className: `lv-tool${failed ? ' failed' : ''}` },
         h('div', { className: 'lv-tool-head' },
           h('span', { className: 'lv-tool-name' }, head.name),
           head.question.length > 0 ? h('span', { className: 'lv-tool-q' }, head.question) : null,
           head.tags.map((tag) => h('span', { key: tag, className: 'lv-tool-tag' }, tag)),
-          lines.length === 0 && !failed ? h('span', { className: 'lv-tool-tag' }, '…') : null),
-        head.options && head.options.length > 0
-          ? h('div', { className: 'lv-tool-opts' }, `Options: ${head.options.join(', ')}`)
+          card.verdict.length > 0
+            ? h('span', { className: `lv-tool-verdict ${card.verdict}` }, VERDICT_TEXT[card.verdict])
+            : null),
+        head.options !== undefined && head.options.length > 0
+          ? h('div', { className: 'lv-tool-opts' },
+              head.options.map((label, index) => h('div', { key: index, className: 'lv-tool-opt' },
+                h('span', { className: 'no' }, `${index + 1}`), h('span', null, label))))
           : null,
-        lines.length > 0
-          ? h('div', { className: `lv-tool-body${failed ? ' failed' : ''}` },
-              lines.map((line, index) => {
-                const mark = line[0]
-                return h('div', {
-                  key: index,
-                  className: mark === '✓' ? 'lv-tool-line yes' : mark === '✗' ? 'lv-tool-line no' : undefined,
-                }, line.length === 0 ? '\u00a0' : line)
-              }))
-          : null)
+        card.options.length > 0
+          ? h('div', { className: 'lv-tool-opts' },
+              card.options.map((option) => h('div', {
+                key: `${option.position}-${option.label}`,
+                className: `lv-tool-opt${option.mark === '✓' ? ' yes' : option.mark === '✗' ? ' no-pick' : ''}`,
+              },
+                h('span', { className: 'no' }, `${option.position}`),
+                h('span', null, `${option.mark === '✓' ? '✓ ' : option.mark === '✗' ? '✗ ' : ''}${option.label}`))))
+          : null,
+        explanation.length > 0
+          ? open
+            ? h('div', { className: 'lv-tool-note' }, explanation)
+            : h('button', { className: 'lv-tool-more', type: 'button', onClick: () => setOpen(true) }, '解析')
+          : null,
+        lines.length === 0 && !failed ? h('div', { className: 'lv-tool-tag' }, '…') : null)
+    }
 
     const QuizCallView = (props) => h(ToolRow, {
       head: quizCall(props.phase === 'preparing' ? {} : callArgs(props.block)),

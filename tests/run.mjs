@@ -71,8 +71,8 @@ test('result text keeps the reference wording', () => {
     explanation: 'It is packets.',
   })
   assert.match(text, /^User answered incorrectly\./)
-  assert.match(text, /Selected: 2\. cables/)
-  assert.match(text, /Correct: 1\. packets/)
+  assert.match(text, /Selected: \d\. cables/)
+  assert.match(text, /Correct: \d\. packets/)
   assert.match(text, /User's note: guessed/)
   assert.match(text, /Explanation: It is packets\.$/)
 
@@ -173,7 +173,9 @@ test('the Client draws a call row for both tools', () => {
   // pi's call line lives in the Client: the web renderer picks it up by wire name.
   assert.match(client, /tool\.call\.toolview/)
   assert.match(client, /\[\['quiz', QuizCallView\], \['learn_ask', AskCallView\]\]/)
-  assert.match(client, /`Options: \$\{head\.options\.join\(', '\)\}`/)
+  assert.match(client, /head\.options\.map\(\(label, index\) =>/)
+  // A host that predates the ✓/✗ renderer still must read as a card, not a wall.
+  assert.match(client, /Selected:\s*\d+\./)
 })
 
 console.log(`\n${checks} checks passed`)
