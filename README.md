@@ -144,7 +144,7 @@ link:D:/agent/tools/dsh-plugins/dsh-learn
 
 | 命令 | 行为 |
 |---|---|
-| `/learn-log <已存在的 .md>` | 把这一课镜像进该文件，Obsidian 直接读。只记你问的、它讲的、以及 `quiz` / `ask_user_question` 的问答；bash、文件读写不进镜像；题目块永远不含答案 |
+| `/learn-log <路径>` | 把这一课镜像进该文件，Obsidian 直接读；文件不存在（连同父目录）会**自动创建**。只记你问的、它讲的、以及 `quiz` / `learn_ask` 的问答；bash、文件读写不进镜像；题目块永远不含答案 |
 | `/learn-unlog` | 停止镜像 |
 
 | 路由（宿主） | 说明 |
@@ -240,7 +240,7 @@ npm run check:verbatim # 只核对上游原文
 | 选了学习模式，却没有「学习」tab | 起一次新对话即可；旧会话的 header 记的是创建时的预设，判定以运行时 Agent 与选择事件为准（`tests/tab.mjs`） |
 | 改了代码没变化 | `link:` 装法也要重启宿主才会重新 import；插件管理返回 `restart-required` 时只能重启 |
 | 画图工具报 `mmdc` 找不到 Chrome | 设 `LEARN_CHROME`，或确认 `C:\Program Files\Google\Chrome\Application\chrome.exe` 存在 |
-| `/learn-log` 说文件不存在 | 该命令只写**已存在**的 `.md`，先建文件 |
+| `/learn-log` 报 `is a directory` | 给的是目录；换成 `.md` 路径，文件与父目录会自动创建 |
 
 ---
 

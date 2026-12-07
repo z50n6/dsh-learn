@@ -5,7 +5,10 @@
  */
 
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { readFileSync, statSync } from 'node:fs'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
 import { apply as applyMaker } from '../lib/visual-tools.js'
 import { apply as applyTeach } from '../lib/teach.js'
@@ -192,14 +195,26 @@ const exec = { agent: { session: { id: 's1' } }, callId: 'call-1', signal: new A
   assert.equal(state.asked.length, 0)
 }
 
-// ---- /learn-log refuses a missing file ---------------------------------
+// ---- /learn-log creates the note, parents and all ----------------------
 {
   const { ctx, commands } = makeCtx()
   applyTeach(ctx)
-  const log = commands.find((command) => command.name === 'learn-log')
-  const missing = await log.handler({ agent: { session: { id: 's2' } }, rawInput: 'nope-not-here.md', signal: exec.signal })
-  assert.equal(missing.kind, 'error')
-  assert.match(missing.text, /No such file/)
+  const directory = await mkdtemp(join(tmpdir(), 'dsh-learn-log-'))
+  const target = join(directory, 'lessons', 'tcp.md')
+  try {
+    const log = commands.find((command) => command.name === 'learn-log')
+    const linked = await log.handler({ agent: { session: { id: 's2' } }, rawInput: target, signal: exec.signal })
+    assert.equal(linked.kind, 'success')
+    assert.match(linked.text, /\(created\)/)
+    assert.equal(statSync(target).isFile(), true)
+
+    // Second call: the note exists now, so it links without recreating it.
+    const again = await log.handler({ agent: { session: { id: 's2' } }, rawInput: target, signal: exec.signal })
+    assert.equal(again.kind, 'success')
+    assert.doesNotMatch(again.text, /created/)
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
 }
 
 // ---- maker row ---------------------------------------------------------
